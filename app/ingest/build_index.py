@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 
 COLLECTION_NAME = "tn_tenancy_2017"
 EXCLUDED_V1_STATUSES = {"possibly_superseded"}
+EXCLUDED_V1_SECTION_IDS = {f"tn-tenancy-2017-s{n}" for n in range(30, 40)}
 EXCLUDED_V1_AMENDMENT_IDS = {"tn-tenancy-2018-a39-s18"}
 
 
@@ -25,7 +26,27 @@ def is_v1_retrievable_section(record: dict[str, Any]) -> bool:
 
 def is_v1_retrievable_amendment(record: dict[str, Any]) -> bool:
     """Return True if an amendment record is in V1 retrieval scope."""
-    return bool(record.get("affects")) and record.get("id") not in EXCLUDED_V1_AMENDMENT_IDS
+    affects = record.get("affects") or []
+    if not affects:
+        return False
+    if record.get("id") in EXCLUDED_V1_AMENDMENT_IDS:
+        return False
+    # Exclude amendments that only target excluded V1 sections (e.g. s31 in 2022-a19-s9)
+    if all(target in EXCLUDED_V1_SECTION_IDS for target in affects):
+        return False
+    return True
+
+
+def amendment_exclusion_reason(record: dict[str, Any]) -> str | None:
+    """Return human-readable reason why an amendment is excluded from V1, or None."""
+    affects = record.get("affects") or []
+    if not affects:
+        return "non-substantive clause (short title / ordinance repeal; affects is empty)"
+    if record.get("id") in EXCLUDED_V1_AMENDMENT_IDS:
+        return "2018 replacement Chapters VI and VII (excluded from V1 court/tribunal procedure scope)"
+    if all(target in EXCLUDED_V1_SECTION_IDS for target in affects):
+        return f"only affects V1-excluded procedure section(s): {affects}"
+    return None
 
 
 def load_sections(sections_path: Path | str) -> list[dict[str, Any]]:
@@ -87,6 +108,7 @@ def to_chroma_metadata(record: dict[str, Any]) -> dict[str, str | int | float | 
         "amended_by": json.dumps(record.get("amended_by", []), ensure_ascii=False),
         "status": str(record.get("status", "original_text")),
         "needs_manual_review": bool(record.get("needs_manual_review", False)),
+        "human_verified": bool(record.get("human_verified", False)),
     }
 
 

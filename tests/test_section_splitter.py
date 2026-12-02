@@ -1,5 +1,6 @@
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import fitz
@@ -18,7 +19,7 @@ from app.ingest.chunk import (
     parse_arrangement_of_sections,
     run_chunking,
 )
-from app.ingest.extract import extract_pdf_pages, normalize_ligatures
+from app.ingest.extract import extract_pdf_pages
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -42,6 +43,7 @@ REQUIRED_SECTION_FIELDS = {
     "amended_by",
     "status",
     "needs_manual_review",
+    "human_verified",
 }
 
 REQUIRED_AMENDMENT_FIELDS = {
@@ -50,6 +52,7 @@ REQUIRED_AMENDMENT_FIELDS = {
     "affects",
     "operation",
     "raw_text",
+    "human_verified",
 }
 
 
@@ -233,55 +236,95 @@ def test_amendment_integrity_and_unique_ids():
         assert amd["raw_text"].strip(), f"Amendment {amd['id']} has empty raw_text"
 
 
-def test_extracted_text_differs_from_raw_pdf_only_by_whitespace_and_ligatures():
-    """Verify extracted section and page text matches raw PDF text up to whitespace and ligature normalization."""
-    doc = fitz.open(ACT_PDF)
-    pages = extract_pdf_pages(ACT_PDF)
+def test_human_verified_matches_verified_ids():
+    """Verify no record is marked human_verified=True unless data/processed/verified_ids.txt lists its id."""
+    verified_file = PROJECT_ROOT / "data" / "processed" / "verified_ids.txt"
+    if verified_file.exists():
+        allowed_ids = {
+            line.strip()
+            for line in verified_file.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+    else:
+        allowed_ids = set()
 
-    def collapse_ws(text: str) -> str:
-        return re.sub(r"\s+", " ", text).strip()
-
-    raw_norm_pages = [
-        collapse_ws(normalize_ligatures(doc[i].get_text())) for i in range(len(doc))
-    ]
-
-    # 1. Every extracted line on every page must match a raw PDF line (up to whitespace/ligatures)
-    for ep in pages:
-        raw_page_norm = raw_norm_pages[ep.page_number - 1]
-        for line in ep.body_lines + ep.left_margin_lines + ep.right_margin_lines:
-            norm_ln = collapse_ws(line.text)
-            assert norm_ln in raw_page_norm, (
-                f"Page {ep.page_number} extracted line not found in raw PDF after "
-                f"ligature/whitespace normalization: {norm_ln!r}"
-            )
-
-    # 2. Every line of every section in sections.jsonl must match raw PDF text (up to whitespace/ligatures)
     sections = [
         json.loads(line)
         for line in SECTIONS_JSONL.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    full_raw_norm = " ".join(raw_norm_pages)
-    for rec in sections:
-        for ln in rec["text"].splitlines():
-            norm_ln = collapse_ws(ln)
-            if norm_ln:
-                assert norm_ln in full_raw_norm, (
-                    f"Section {rec['section']} line altered beyond whitespace/ligatures: {norm_ln!r}"
-                )
-
-    # 3. Every line of every amendment in amendments.jsonl must match raw PDF text (up to whitespace/ligatures)
     amendments = [
         json.loads(line)
         for line in AMENDMENTS_JSONL.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
+
+    for rec in sections + amendments:
+        assert isinstance(rec["human_verified"], bool), (
+            f"Record {rec['id']} human_verified must be a boolean"
+        )
+        if rec["human_verified"]:
+            assert rec["id"] in allowed_ids, (
+                f"Record {rec['id']} has human_verified=True but is not listed in verified_ids.txt"
+            )
+
+
+def test_extracted_text_differs_from_raw_pdf_only_by_whitespace_and_ligatures():
+    """Independent check (without importing extract.normalize_ligatures) that extracted
+    text matches raw PDF text up to whitespace and standard Unicode NFKC ligatures."""
+    doc = fitz.open(ACT_PDF)
+    pages = extract_pdf_pages(ACT_PDF)
+
+    # Independent normalization using Python stdlib unicodedata.normalize('NFKC', ...)
+    # and whitespace stripping so no extract.py code is shared.
+    raw_pages = [doc[i].get_text() for i in range(len(doc))]
+    raw_nfkc_nospace_pages = [
+        re.sub(r"\s+", "", unicodedata.normalize("NFKC", p)) for p in raw_pages
+    ]
+    raw_nospace_full = "".join(raw_nfkc_nospace_pages)
+    raw_ws_collapsed_pages = [re.sub(r"\s+", " ", p) for p in raw_pages]
+
+    # 1. Every extracted page line must match raw page text up to NFKC ligatures & whitespace;
+    #    if the line has no 'ff'/'fi'/'fl' candidate substrings, it must also match raw
+    #    whitespace-collapsed PDF text without any NFKC normalization at all.
+    for ep in pages:
+        nospace_pg = raw_nfkc_nospace_pages[ep.page_number - 1]
+        ws_pg = raw_ws_collapsed_pages[ep.page_number - 1]
+        for line in ep.body_lines + ep.left_margin_lines + ep.right_margin_lines:
+            ln_nospace = re.sub(r"\s+", "", unicodedata.normalize("NFKC", line.text))
+            assert ln_nospace in nospace_pg, (
+                f"Page {ep.page_number} line differs beyond whitespace/NFKC ligatures: {line.text!r}"
+            )
+            if not any(dig in line.text.lower() for dig in ("ff", "fi", "fl")):
+                ln_ws = re.sub(r"\s+", " ", line.text).strip()
+                assert ln_ws in ws_pg, (
+                    f"Page {ep.page_number} non-ligature line differs in spacing/chars: {line.text!r}"
+                )
+
+    # 2. Every line of sections.jsonl and amendments.jsonl must match raw PDF up to NFKC + whitespace
+    sections = [
+        json.loads(line)
+        for line in SECTIONS_JSONL.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    amendments = [
+        json.loads(line)
+        for line in AMENDMENTS_JSONL.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    for rec in sections:
+        for ln in rec["text"].splitlines():
+            ln_nospace = re.sub(r"\s+", "", unicodedata.normalize("NFKC", ln))
+            if ln_nospace:
+                assert ln_nospace in raw_nospace_full, (
+                    f"Section {rec['section']} altered beyond whitespace/NFKC: {ln!r}"
+                )
     for amd in amendments:
         for ln in amd["raw_text"].splitlines():
-            norm_ln = collapse_ws(ln)
-            if norm_ln:
-                assert norm_ln in full_raw_norm, (
-                    f"Amendment {amd['id']} line altered beyond whitespace/ligatures: {norm_ln!r}"
+            ln_nospace = re.sub(r"\s+", "", unicodedata.normalize("NFKC", ln))
+            if ln_nospace:
+                assert ln_nospace in raw_nospace_full, (
+                    f"Amendment {amd['id']} altered beyond whitespace/NFKC: {ln!r}"
                 )
 
 
@@ -295,14 +338,16 @@ def test_build_index_helpers():
     assert format_query_text("security deposit", "intfloat/multilingual-e5-base") == "query: security deposit"
     assert format_passage_text("text", "intfloat/multilingual-e5-base") == "passage: text"
 
-    # V1 retrieval scope excludes ss. 30-39 and 2018 Chapters VI-VII replacement
+    # V1 retrieval scope excludes ss. 30-39, 2018 Chapters VI-VII replacement, and 2022 s31 amendment
     sec30 = next(r for r in records if r["section"] == "30")
     assert is_v1_retrievable_section(sample) is True
     assert is_v1_retrievable_section(sec30) is False
     amendments = [json.loads(line) for line in AMENDMENTS_JSONL.read_text(encoding="utf-8").splitlines() if line.strip()]
     amd18 = next(a for a in amendments if a["id"] == "tn-tenancy-2018-a39-s18")
+    amd22_9 = next(a for a in amendments if a["id"] == "tn-tenancy-2022-a19-s9")
     amd4a = next(a for a in amendments if a["id"] == "tn-tenancy-2018-a39-s4A")
     assert is_v1_retrievable_amendment(amd18) is False
+    assert is_v1_retrievable_amendment(amd22_9) is False
     assert is_v1_retrievable_amendment(amd4a) is True
 
     meta = to_chroma_metadata(sample)

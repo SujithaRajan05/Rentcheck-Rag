@@ -273,6 +273,7 @@ def split_principal_sections(
                 "amended_by": [],
                 "status": "original_text",
                 "needs_manual_review": False,
+                "human_verified": False,
                 "pdf_start_page": sec["start_page"],
             }
         )
@@ -518,6 +519,7 @@ def parse_amendments(pages: list[ExtractedPage]) -> list[dict[str, Any]]:
                     "affects": affects,
                     "operation": operation,
                     "effect_unclear": unclear,
+                    "human_verified": False,
                     "raw_text": raw_text,
                     "pdf_start_page": item["start_page"],
                     "source_url": SOURCE_URL,
@@ -546,6 +548,7 @@ def parse_amendments(pages: list[ExtractedPage]) -> list[dict[str, Any]]:
                         "affects": ["4-A", "tn-tenancy-2017-s4"],
                         "operation": "insert",
                         "effect_unclear": False,
+                        "human_verified": False,
                         "raw_text": ins_text,
                         "pdf_start_page": ins_page,
                         "source_url": SOURCE_URL,
@@ -589,10 +592,22 @@ def link_amendments_to_sections(
             rec["manual_review_reason"] = "; ".join(reasons)
 
 
+def _load_verified_ids(verified_ids_path: Path) -> set[str]:
+    """Load manually verified record IDs if verified_ids.txt exists."""
+    if not verified_ids_path.exists():
+        return set()
+    return {
+        line.strip()
+        for line in verified_ids_path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+
+
 def run_chunking(
     pdf_path: Path | str = Path("data/raw/2017TN42.pdf"),
     sections_out: Path | str = Path("data/processed/sections.jsonl"),
     amendments_out: Path | str = Path("data/processed/amendments.jsonl"),
+    verified_ids_path: Path | str | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[ArrangementEntry]]:
     """Run full PDF extraction, section splitting, amendment parsing, and JSONL output."""
     pages = extract_pdf_pages(pdf_path)
@@ -603,6 +618,16 @@ def run_chunking(
 
     sections_out = Path(sections_out)
     amendments_out = Path(amendments_out)
+    v_path = (
+        Path(verified_ids_path)
+        if verified_ids_path is not None
+        else sections_out.parent / "verified_ids.txt"
+    )
+    verified_ids = _load_verified_ids(v_path)
+    for rec in sections:
+        rec["human_verified"] = rec["id"] in verified_ids
+    for amd in amendments:
+        amd["human_verified"] = amd["id"] in verified_ids
     sections_out.parent.mkdir(parents=True, exist_ok=True)
     amendments_out.parent.mkdir(parents=True, exist_ok=True)
 
