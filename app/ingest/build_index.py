@@ -26,10 +26,12 @@ def is_v1_retrievable_section(record: dict[str, Any]) -> bool:
 
 def is_v1_retrievable_amendment(record: dict[str, Any]) -> bool:
     """Return True if an amendment record is in V1 retrieval scope."""
+    if record.get("id") in EXCLUDED_V1_AMENDMENT_IDS:
+        return False
+    if record.get("kind") == "applicability":
+        return True
     affects = record.get("affects") or []
     if not affects:
-        return False
-    if record.get("id") in EXCLUDED_V1_AMENDMENT_IDS:
         return False
     # Exclude amendments that only target excluded V1 sections (e.g. s31 in 2022-a19-s9)
     if all(target in EXCLUDED_V1_SECTION_IDS for target in affects):
@@ -39,11 +41,13 @@ def is_v1_retrievable_amendment(record: dict[str, Any]) -> bool:
 
 def amendment_exclusion_reason(record: dict[str, Any]) -> str | None:
     """Return human-readable reason why an amendment is excluded from V1, or None."""
-    affects = record.get("affects") or []
-    if not affects:
-        return "non-substantive clause (short title / ordinance repeal; affects is empty)"
     if record.get("id") in EXCLUDED_V1_AMENDMENT_IDS:
         return "2018 replacement Chapters VI and VII (excluded from V1 court/tribunal procedure scope)"
+    if record.get("kind") == "applicability":
+        return None
+    affects = record.get("affects") or []
+    if not affects:
+        return "short title only (no commencement, extent, repeal, or savings clause)"
     if all(target in EXCLUDED_V1_SECTION_IDS for target in affects):
         return f"only affects V1-excluded procedure section(s): {affects}"
     return None

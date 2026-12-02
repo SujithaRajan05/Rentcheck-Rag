@@ -20,8 +20,10 @@ dist/
 .env.local
 .env.*.local
 
-# Local indexes, databases & generated artifacts
+# Local indexes, databases, model cache & generated artifacts
 indexes/
+models_cache/
+.model_cache/
 chroma_db/
 *.db
 *.sqlite

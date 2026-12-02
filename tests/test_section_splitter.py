@@ -343,12 +343,24 @@ def test_build_index_helpers():
     assert is_v1_retrievable_section(sample) is True
     assert is_v1_retrievable_section(sec30) is False
     amendments = [json.loads(line) for line in AMENDMENTS_JSONL.read_text(encoding="utf-8").splitlines() if line.strip()]
+    amd_2018_s1 = next(a for a in amendments if a["id"] == "tn-tenancy-2018-a39-s1")
     amd18 = next(a for a in amendments if a["id"] == "tn-tenancy-2018-a39-s18")
     amd22_9 = next(a for a in amendments if a["id"] == "tn-tenancy-2022-a19-s9")
     amd4a = next(a for a in amendments if a["id"] == "tn-tenancy-2018-a39-s4A")
+    app_recs = [a for a in amendments if a.get("kind") == "applicability"]
+    assert {a["id"] for a in app_recs} == {
+        "tn-tenancy-2019-a22-s1",
+        "tn-tenancy-2019-a22-s5",
+        "tn-tenancy-2020-a3-s1",
+        "tn-tenancy-2020-a3-s3",
+        "tn-tenancy-2022-a19-s1",
+    }
+    assert is_v1_retrievable_amendment(amd_2018_s1) is False
     assert is_v1_retrievable_amendment(amd18) is False
     assert is_v1_retrievable_amendment(amd22_9) is False
     assert is_v1_retrievable_amendment(amd4a) is True
+    for a in app_recs:
+        assert is_v1_retrievable_amendment(a) is True
 
     meta = to_chroma_metadata(sample)
     assert meta["status"] == "original_text_amended"

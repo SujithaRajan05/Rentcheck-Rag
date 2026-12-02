@@ -271,6 +271,7 @@ def split_principal_sections(
                 "refs": refs,
                 "defined_terms_used": [],
                 "amended_by": [],
+                "kind": "section",
                 "status": "original_text",
                 "needs_manual_review": False,
                 "human_verified": False,
@@ -446,6 +447,15 @@ def _clean_amendment_margin_lines(lines: list[TextLine]) -> list[TextLine]:
     return out
 
 
+APPLICABILITY_AMENDMENT_IDS = {
+    "tn-tenancy-2019-a22-s1",
+    "tn-tenancy-2019-a22-s5",
+    "tn-tenancy-2020-a3-s1",
+    "tn-tenancy-2020-a3-s3",
+    "tn-tenancy-2022-a19-s1",
+}
+
+
 def parse_amendments(pages: list[ExtractedPage]) -> list[dict[str, Any]]:
     """Parse all sections of the 4 appended Amendment Acts into raw records."""
     blocks = _find_amendment_blocks(pages)
@@ -509,15 +519,20 @@ def parse_amendments(pages: list[ExtractedPage]) -> list[dict[str, Any]]:
                 item["marginal_note"], raw_text
             )
             operation = _classify_operation(item["marginal_note"], raw_text)
+            amd_id = f"tn-tenancy-{year}-{code}-s{item['amending_section']}"
+            amd_kind = (
+                "applicability" if amd_id in APPLICABILITY_AMENDMENT_IDS else "amendment"
+            )
             amendments.append(
                 {
-                    "id": f"tn-tenancy-{year}-{code}-s{item['amending_section']}",
+                    "id": amd_id,
                     "amending_act": act_name,
                     "year": year,
                     "amending_section": item["amending_section"],
                     "marginal_note": item["marginal_note"],
                     "affects": affects,
                     "operation": operation,
+                    "kind": amd_kind,
                     "effect_unclear": unclear,
                     "human_verified": False,
                     "raw_text": raw_text,
@@ -547,6 +562,7 @@ def parse_amendments(pages: list[ExtractedPage]) -> list[dict[str, Any]]:
                         "marginal_note": "Effect of non-registration.",
                         "affects": ["4-A", "tn-tenancy-2017-s4"],
                         "operation": "insert",
+                        "kind": "amendment",
                         "effect_unclear": False,
                         "human_verified": False,
                         "raw_text": ins_text,
