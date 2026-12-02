@@ -332,7 +332,8 @@ def test_build_index_helpers():
     records = [json.loads(line) for line in SECTIONS_JSONL.read_text(encoding="utf-8").splitlines() if line.strip()]
     sample = records[10]  # Section 11
     doc_text = format_document_text(sample)
-    assert "Section 11:" in doc_text
+    assert sample["marginal_note"] in doc_text
+    assert sample["title"] in doc_text
     assert sample["text"] in doc_text
 
     assert format_query_text("security deposit", "intfloat/multilingual-e5-base") == "query: security deposit"
