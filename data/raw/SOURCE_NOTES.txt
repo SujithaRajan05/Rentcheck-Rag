@@ -1,0 +1,20 @@
+Act Title: The Tamil Nadu Regulation of Rights and Responsibilities of Landlords and Tenants Act, 2017
+Act Number: Tamil Nadu Act 42 of 2017 (Note: one India Code listing displays Act No. 38 while the official Gazette PDF displays Act No. 42 of 2017; use full title as identifier.)
+Amendments Appended in PDF: Act 39 of 2018, Act 22 of 2019, Act 3 of 2020, Act 19 of 2022
+File: data/raw/2017TN42.pdf
+Source URL: https://prsindia.org/files/bills_acts/acts_states/tamil-nadu/2017/2017TN42.pdf
+Cross-reference Repository: https://www.indiacode.nic.in/ (Tamil Nadu State Legislation)
+Download Date: 2026-12-02
+File Size (bytes): 626453
+Pages: 38
+
+Key Applicability Facts (from SPEC.md & Act):
+- Applies to urban areas of Tamil Nadu.
+- Requires a written tenancy agreement for tenancies created after commencement.
+- Came into force on 22 February 2019, replacing the Tamil Nadu Buildings (Lease and Rent Control) Act, 1960.
+
+PDF Layout Notes (Phase 0 feasibility check):
+- Page 1: PRS disclaimer & metadata summary (lists Act 42 of 2017 and appended amendments).
+- Pages 2-3: Tamil Nadu Government Gazette Extraordinary "Arrangement of sections" (Chapters I-VIII).
+- Pages 4-20: Principal Act (Act No. 42 of 2017) + Schedules. Section numbers appear as `N.` at the start of a line (either `N.\n` or `N. `). Marginal notes/citations appear in a side margin column and should be filtered by x-coordinate when extracting clean body text in Phase 1.
+- Pages 21-38: Appended Amendment Acts (39 of 2018, 22 of 2019, 3 of 2020, 19 of 2022).
