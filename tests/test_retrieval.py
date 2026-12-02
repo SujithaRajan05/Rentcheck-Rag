@@ -91,6 +91,30 @@ def test_applicability_records_excluded_from_default_search_and_gated():
     assert {r["id"] for r in get_applicability_records("when did the Act start?")} == app_ids
     assert {r["id"] for r in get_applicability_records("does it apply to older tenancies?")} == app_ids
     assert get_applicability_records("security deposit refund") == []
+    release_embedder()
+
+
+def test_amendments_mode_attach_only_vs_ranked(monkeypatch):
+    # In ranked mode, BM25 finds 4-A directly as a ranked amendment
+    ranked_bm25 = bm25_search("4-A", top_k=5, amendments_mode="ranked")
+    assert any(h["id"] == "tn-tenancy-2018-a39-s4A" and h["type"] == "amendment" for h in ranked_bm25)
+
+    # In attach_only mode (via env var), neither BM25 nor vector nor primary search returns amendments
+    monkeypatch.setenv("AMENDMENTS_MODE", "attach_only")
+    attach_bm25 = bm25_search("security deposit", top_k=10)
+    assert all(h["type"] == "section" for h in attach_bm25)
+
+    attach_vec = vector_search("security deposit refund", top_k=10)
+    assert all(h["type"] == "section" for h in attach_vec)
+
+    attach_hyb = search("security deposit refund", top_k=5)
+    primary = [r for r in attach_hyb if not r["attached"]]
+    attached = [r for r in attach_hyb if r["attached"]]
+    assert len(primary) == 5
+    assert all(r["type"] == "section" for r in primary)
+    assert "tn-tenancy-2017-s11" in {r["id"] for r in primary}
+    assert any(a["id"] == "tn-tenancy-2018-a39-s9" for a in attached)
+    release_embedder()
 
 
 def test_index_build_is_repeatable(tmp_path: Path):
@@ -163,13 +187,18 @@ def test_run_eval_insufficient_sample_and_missing_file(tmp_path: Path, monkeypat
 
     monkeypatch.setattr(
         run_eval,
+        "bm25_search",
+        lambda q, top_k=5, amendments_mode=None: [{"id": "tn-tenancy-2017-s11", "attached": False}],
+    )
+    monkeypatch.setattr(
+        run_eval,
         "vector_search",
-        lambda q, top_k=5: [{"id": "tn-tenancy-2017-s11", "attached": False}],
+        lambda q, top_k=5, amendments_mode=None: [{"id": "tn-tenancy-2017-s11", "attached": False}],
     )
     monkeypatch.setattr(
         run_eval,
         "search",
-        lambda q, top_k=20: [{"id": "tn-tenancy-2017-s11", "attached": False, "text": "x"}],
+        lambda q, top_k=20, amendments_mode=None: [{"id": "tn-tenancy-2017-s11", "attached": False, "text": "x"}],
     )
     monkeypatch.setattr(
         run_eval,
@@ -185,3 +214,57 @@ def test_run_eval_insufficient_sample_and_missing_file(tmp_path: Path, monkeypat
     assert out["insufficient_sample"] is True
     assert out["sample_label"] == "insufficient sample (N=2)"
     assert out["should_refuse"]["flagged"] == 1
+    assert set(out["modes"].keys()) == {"ranked", "attach_only"}
+    for mode_res in out["modes"].values():
+        assert set(mode_res["variants"].keys()) == {
+            "random",
+            "bm25",
+            "vector",
+            "hybrid",
+            "hybrid_rerank",
+        }
+        assert mode_res["variants"]["random"]["draws"] == 200
+
+    # 3. Example template file must be rejected
+    import pytest
+
+    with pytest.raises(ValueError):
+        run_eval.evaluate(
+            questions_path=PROJECT_ROOT / "data" / "eval" / "questions.example.json",
+            results_dir=tmp_path / "results",
+        )
+
+
+def test_eval_attached_amendment_slot_rule():
+    # Attached amendments must NOT push rank 5 out of top 5, and an expected amendment ID
+    # counts ONLY if it is ranked in top 5 or attached to a section ranked in top 5.
+    mock_results = [
+        {"id": "tn-tenancy-2017-s11", "attached": False},  # rank 1
+        {"id": "tn-tenancy-2017-s2", "attached": False},   # rank 2
+        {"id": "tn-tenancy-2017-s4", "attached": False},   # rank 3
+        {"id": "tn-tenancy-2017-s8", "attached": False},   # rank 4
+        {"id": "tn-tenancy-2017-s9", "attached": False},   # rank 5
+        {"id": "tn-tenancy-2017-s15", "attached": False},  # rank 6 (outside @5)
+        {"id": "tn-tenancy-2018-a39-s9", "attached": True, "attached_to": "tn-tenancy-2017-s11"},
+        {"id": "tn-tenancy-2022-a19-s4", "attached": True, "attached_to": "tn-tenancy-2017-s15"},
+    ]
+    slots = run_eval.extract_top_k_slots(mock_results, top_k=5)
+    assert len(slots) == 5
+    # Rank 5 (s9) is NOT pushed out by attached s9/s15 amendments
+    assert "tn-tenancy-2017-s9" in slots[4]
+
+    # Amendment attached to rank-1 section counts at rank 1 (MRR@5 = 1.0)
+    hit_attached_top5 = run_eval.compute_slot_metrics(
+        [{"id": "q_amd_hit", "expected_sections": ["tn-tenancy-2018-a39-s9"]}],
+        {"q_amd_hit": slots},
+    )
+    assert hit_attached_top5["recall@5"] == 1.0
+    assert hit_attached_top5["mrr@5"] == 1.0
+
+    # Amendment attached ONLY to rank-6 section does NOT count in @5
+    miss_attached_rank6 = run_eval.compute_slot_metrics(
+        [{"id": "q_amd_miss", "expected_sections": ["tn-tenancy-2022-a19-s4"]}],
+        {"q_amd_miss": slots},
+    )
+    assert miss_attached_rank6["recall@5"] == 0.0
+    assert miss_attached_rank6["mrr@5"] == 0.0

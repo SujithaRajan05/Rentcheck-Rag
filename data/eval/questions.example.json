@@ -1,0 +1,26 @@
+[
+  {
+    "_label": "FORMAT-ONLY NON-REAL EXAMPLE - DO NOT USE FOR EVALUATION",
+    "id": "example_1",
+    "question": "FORMAT ONLY: sample English tenancy question",
+    "language": "en",
+    "expected_sections": [],
+    "should_refuse": false
+  },
+  {
+    "_label": "FORMAT-ONLY NON-REAL EXAMPLE - DO NOT USE FOR EVALUATION",
+    "id": "example_2",
+    "question": "FORMAT ONLY: sample Tamil tenancy question (தமிழ் மாதிரி)",
+    "language": "ta",
+    "expected_sections": [],
+    "should_refuse": false
+  },
+  {
+    "_label": "FORMAT-ONLY NON-REAL EXAMPLE - DO NOT USE FOR EVALUATION",
+    "id": "example_3",
+    "question": "FORMAT ONLY: sample out-of-scope court procedure question",
+    "language": "en",
+    "expected_sections": [],
+    "should_refuse": true
+  }
+]

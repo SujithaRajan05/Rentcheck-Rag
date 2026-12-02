@@ -50,6 +50,27 @@ _CHROMA_CACHE: dict[str, Any] = {}
 _BM25_CACHE: dict[str, Any] = {}
 _RECORDS_CACHE: dict[str, Any] = {}
 
+VALID_AMENDMENTS_MODES = {"ranked", "attach_only"}
+
+
+def resolve_amendments_mode(amendments_mode: str | None = None) -> str:
+    """Resolve and validate AMENDMENTS_MODE ('ranked' or 'attach_only')."""
+    load_dotenv()
+    mode = (amendments_mode or os.getenv("AMENDMENTS_MODE", "ranked")).strip().lower()
+    if mode not in VALID_AMENDMENTS_MODES:
+        raise ValueError(
+            f"Invalid AMENDMENTS_MODE={mode!r}; expected one of {sorted(VALID_AMENDMENTS_MODES)}"
+        )
+    return mode
+
+
+def resolve_rerank_top_n(rerank_top_n: int | None = None) -> int:
+    """Resolve RERANK_TOP_N (default 20)."""
+    load_dotenv()
+    if rerank_top_n is not None:
+        return int(rerank_top_n)
+    return int(os.getenv("RERANK_TOP_N", "20"))
+
 
 def _resolve_path(raw: str | Path) -> Path:
     p = Path(raw)
@@ -216,18 +237,41 @@ def _attach_amendments(
     return output
 
 
+def get_active_primary_ids(
+    amendments_mode: str | None = None,
+    *,
+    bm25_path: Path | str | None = None,
+) -> list[str]:
+    """Return active V1 primary document IDs for the given AMENDMENTS_MODE."""
+    mode = resolve_amendments_mode(amendments_mode)
+    cfg = _get_config(bm25_path=bm25_path)
+    payload = _get_bm25_payload(cfg["bm25_path"])
+    out: list[str] = []
+    for rid, rtype, rec in zip(payload["ids"], payload["types"], payload["records"]):
+        if rec.get("kind") == "applicability":
+            continue
+        if rec.get("status") == "possibly_superseded":
+            continue
+        if mode == "attach_only" and rtype == "amendment":
+            continue
+        out.append(rid)
+    return out
+
+
 def vector_search(
     query: str,
     top_k: int = 20,
     include_superseded: bool = False,
     *,
+    amendments_mode: str | None = None,
     chroma_dir: Path | str | None = None,
     bm25_path: Path | str | None = None,
     sections_path: Path | str | None = None,
     amendments_path: Path | str | None = None,
     model_name: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Run vector-only search across Chroma 'sections' and 'amendments' collections."""
+    """Run vector-only search across Chroma collections respecting AMENDMENTS_MODE."""
+    mode = resolve_amendments_mode(amendments_mode)
     cfg = _get_config(chroma_dir, bm25_path, sections_path, amendments_path, model_name)
     embedder = _get_embedder(cfg["embed_model"])
     q_vec = embedder.encode(
@@ -248,15 +292,19 @@ def vector_search(
         where=sec_where,
         include=["documents", "metadatas", "distances"],
     )
-    amd_res = amd_coll.query(
-        query_embeddings=[q_vec],
-        n_results=min(top_k, max(amd_coll.count(), 1)),
-        where={"kind": {"$ne": "applicability"}},
-        include=["documents", "metadatas", "distances"],
-    )
+
+    collections_to_merge: list[tuple[str, dict[str, Any]]] = [("section", sec_res)]
+    if mode == "ranked":
+        amd_res = amd_coll.query(
+            query_embeddings=[q_vec],
+            n_results=min(top_k, max(amd_coll.count(), 1)),
+            where={"kind": {"$ne": "applicability"}},
+            include=["documents", "metadatas", "distances"],
+        )
+        collections_to_merge.append(("amendment", amd_res))
 
     merged: list[dict[str, Any]] = []
-    for coll_type, res in (("section", sec_res), ("amendment", amd_res)):
+    for coll_type, res in collections_to_merge:
         ids = res.get("ids", [[]])[0]
         docs = res.get("documents", [[]])[0]
         metas = res.get("metadatas", [[]])[0]
@@ -265,6 +313,8 @@ def vector_search(
             if not include_superseded and meta.get("status") == "possibly_superseded":
                 continue
             if meta.get("kind") == "applicability":
+                continue
+            if mode == "attach_only" and coll_type == "amendment":
                 continue
             sim = 1.0 - float(dist)
             rec = (
@@ -303,11 +353,13 @@ def bm25_search(
     top_k: int = 20,
     include_superseded: bool = False,
     *,
+    amendments_mode: str | None = None,
     bm25_path: Path | str | None = None,
     sections_path: Path | str | None = None,
     amendments_path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
-    """Run BM25 lexical search over indexed records (excluding applicability)."""
+    """Run BM25 lexical search over indexed records respecting AMENDMENTS_MODE."""
+    mode = resolve_amendments_mode(amendments_mode)
     cfg = _get_config(
         bm25_path=bm25_path,
         sections_path=sections_path,
@@ -326,10 +378,12 @@ def bm25_search(
     scores = bm25.get_scores(tokens)
 
     scored: list[tuple[float, int]] = []
-    for idx, (score, rec) in enumerate(zip(scores, records)):
+    for idx, (score, rec, rtype) in enumerate(zip(scores, records, types)):
         if score <= 0:
             continue
         if rec.get("kind") == "applicability":
+            continue
+        if mode == "attach_only" and rtype == "amendment":
             continue
         if not include_superseded and rec.get("status") == "possibly_superseded":
             continue
@@ -363,10 +417,11 @@ def bm25_search(
 
 def search(
     query: str,
-    top_k: int = 20,
+    top_k: int | None = None,
     include_superseded: bool = False,
     *,
     rrf_k: int = 60,
+    amendments_mode: str | None = None,
     chroma_dir: Path | str | None = None,
     bm25_path: Path | str | None = None,
     sections_path: Path | str | None = None,
@@ -374,13 +429,16 @@ def search(
     model_name: str | None = None,
 ) -> list[dict[str, Any]]:
     """Run hybrid search (vector + BM25 merged with RRF k=60) and attach amendments."""
+    mode = resolve_amendments_mode(amendments_mode)
+    resolved_top_k = resolve_rerank_top_n(top_k)
     cfg = _get_config(chroma_dir, bm25_path, sections_path, amendments_path, model_name)
-    fetch_k = max(top_k, 20)
+    fetch_k = max(resolved_top_k, 20)
 
     vec_hits = vector_search(
         query,
         top_k=fetch_k,
         include_superseded=include_superseded,
+        amendments_mode=mode,
         chroma_dir=cfg["chroma_dir"],
         bm25_path=cfg["bm25_path"],
         sections_path=cfg["sections_path"],
@@ -391,6 +449,7 @@ def search(
         query,
         top_k=fetch_k,
         include_superseded=include_superseded,
+        amendments_mode=mode,
         bm25_path=cfg["bm25_path"],
         sections_path=cfg["sections_path"],
         amendments_path=cfg["amendments_path"],
@@ -416,7 +475,7 @@ def search(
             entry["score"] = rrf_contrib
             by_id[item["id"]] = entry
 
-    ranked = sorted(by_id.values(), key=lambda x: x["score"], reverse=True)[:top_k]
+    ranked = sorted(by_id.values(), key=lambda x: x["score"], reverse=True)[:resolved_top_k]
 
     maps = _get_record_maps(cfg["sections_path"], cfg["amendments_path"])
     bm25_payload = _get_bm25_payload(cfg["bm25_path"])
