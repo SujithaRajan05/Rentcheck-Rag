@@ -8,6 +8,8 @@ from app.ingest.build_index import (
     format_document_text,
     format_passage_text,
     format_query_text,
+    is_v1_retrievable_amendment,
+    is_v1_retrievable_section,
     to_chroma_metadata,
     tokenize_for_bm25,
 )
@@ -16,7 +18,7 @@ from app.ingest.chunk import (
     parse_arrangement_of_sections,
     run_chunking,
 )
-from app.ingest.extract import extract_pdf_pages
+from app.ingest.extract import extract_pdf_pages, normalize_ligatures
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -203,6 +205,86 @@ def test_no_page_artifacts_in_extracted_records():
             )
 
 
+def test_amendment_integrity_and_unique_ids():
+    """Verify every amended_by id exists in amendments.jsonl, non-empty raw_text, and unique IDs."""
+    sections = [
+        json.loads(line)
+        for line in SECTIONS_JSONL.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    amendments = [
+        json.loads(line)
+        for line in AMENDMENTS_JSONL.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+    sec_ids = [s["id"] for s in sections]
+    amd_ids = [a["id"] for a in amendments]
+    assert len(sec_ids) == len(set(sec_ids)), "Section IDs must be unique"
+    assert len(amd_ids) == len(set(amd_ids)), "Amendment IDs must be unique"
+    assert set(sec_ids).isdisjoint(set(amd_ids)), "Section and amendment IDs must not collide"
+
+    amd_id_set = set(amd_ids)
+    for rec in sections:
+        for aid in rec["amended_by"]:
+            assert aid in amd_id_set, f"{rec['id']} amended_by missing id: {aid}"
+
+    for amd in amendments:
+        assert amd["raw_text"].strip(), f"Amendment {amd['id']} has empty raw_text"
+
+
+def test_extracted_text_differs_from_raw_pdf_only_by_whitespace_and_ligatures():
+    """Verify extracted section and page text matches raw PDF text up to whitespace and ligature normalization."""
+    doc = fitz.open(ACT_PDF)
+    pages = extract_pdf_pages(ACT_PDF)
+
+    def collapse_ws(text: str) -> str:
+        return re.sub(r"\s+", " ", text).strip()
+
+    raw_norm_pages = [
+        collapse_ws(normalize_ligatures(doc[i].get_text())) for i in range(len(doc))
+    ]
+
+    # 1. Every extracted line on every page must match a raw PDF line (up to whitespace/ligatures)
+    for ep in pages:
+        raw_page_norm = raw_norm_pages[ep.page_number - 1]
+        for line in ep.body_lines + ep.left_margin_lines + ep.right_margin_lines:
+            norm_ln = collapse_ws(line.text)
+            assert norm_ln in raw_page_norm, (
+                f"Page {ep.page_number} extracted line not found in raw PDF after "
+                f"ligature/whitespace normalization: {norm_ln!r}"
+            )
+
+    # 2. Every line of every section in sections.jsonl must match raw PDF text (up to whitespace/ligatures)
+    sections = [
+        json.loads(line)
+        for line in SECTIONS_JSONL.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    full_raw_norm = " ".join(raw_norm_pages)
+    for rec in sections:
+        for ln in rec["text"].splitlines():
+            norm_ln = collapse_ws(ln)
+            if norm_ln:
+                assert norm_ln in full_raw_norm, (
+                    f"Section {rec['section']} line altered beyond whitespace/ligatures: {norm_ln!r}"
+                )
+
+    # 3. Every line of every amendment in amendments.jsonl must match raw PDF text (up to whitespace/ligatures)
+    amendments = [
+        json.loads(line)
+        for line in AMENDMENTS_JSONL.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    for amd in amendments:
+        for ln in amd["raw_text"].splitlines():
+            norm_ln = collapse_ws(ln)
+            if norm_ln:
+                assert norm_ln in full_raw_norm, (
+                    f"Amendment {amd['id']} line altered beyond whitespace/ligatures: {norm_ln!r}"
+                )
+
+
 def test_build_index_helpers():
     records = [json.loads(line) for line in SECTIONS_JSONL.read_text(encoding="utf-8").splitlines() if line.strip()]
     sample = records[10]  # Section 11
@@ -212,6 +294,16 @@ def test_build_index_helpers():
 
     assert format_query_text("security deposit", "intfloat/multilingual-e5-base") == "query: security deposit"
     assert format_passage_text("text", "intfloat/multilingual-e5-base") == "passage: text"
+
+    # V1 retrieval scope excludes ss. 30-39 and 2018 Chapters VI-VII replacement
+    sec30 = next(r for r in records if r["section"] == "30")
+    assert is_v1_retrievable_section(sample) is True
+    assert is_v1_retrievable_section(sec30) is False
+    amendments = [json.loads(line) for line in AMENDMENTS_JSONL.read_text(encoding="utf-8").splitlines() if line.strip()]
+    amd18 = next(a for a in amendments if a["id"] == "tn-tenancy-2018-a39-s18")
+    amd4a = next(a for a in amendments if a["id"] == "tn-tenancy-2018-a39-s4A")
+    assert is_v1_retrievable_amendment(amd18) is False
+    assert is_v1_retrievable_amendment(amd4a) is True
 
     meta = to_chroma_metadata(sample)
     assert meta["status"] == "original_text_amended"

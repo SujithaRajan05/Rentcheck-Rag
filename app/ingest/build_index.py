@@ -14,6 +14,18 @@ from dotenv import load_dotenv
 
 
 COLLECTION_NAME = "tn_tenancy_2017"
+EXCLUDED_V1_STATUSES = {"possibly_superseded"}
+EXCLUDED_V1_AMENDMENT_IDS = {"tn-tenancy-2018-a39-s18"}
+
+
+def is_v1_retrievable_section(record: dict[str, Any]) -> bool:
+    """Return True if a section is in V1 retrieval scope (excludes ss. 30-39)."""
+    return record.get("status") not in EXCLUDED_V1_STATUSES
+
+
+def is_v1_retrievable_amendment(record: dict[str, Any]) -> bool:
+    """Return True if an amendment record is in V1 retrieval scope."""
+    return bool(record.get("affects")) and record.get("id") not in EXCLUDED_V1_AMENDMENT_IDS
 
 
 def load_sections(sections_path: Path | str) -> list[dict[str, Any]]:
