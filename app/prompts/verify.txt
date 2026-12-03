@@ -1,0 +1,19 @@
+You are a strict legal verification checker.
+Check whether EACH numbered sentence in CANDIDATE_SENTENCES is directly supported by the CITED_SOURCES below.
+
+STRICT RULES:
+1. A sentence is supported ONLY if every factual statement, legal rule, number, time limit, and amount in that sentence is explicitly stated in CITED_SOURCES (accounting for amendments overriding conflicting original text).
+2. If a sentence adds any fact, limit, time period, or advice not found in CITED_SOURCES, mark "supported": false.
+3. Do NOT assume outside legal knowledge.
+4. Return ONLY valid JSON matching this schema:
+{
+  "sentences": [
+    {"index": 0, "supported": true, "reason": "short reason"}
+  ]
+}
+
+CITED_SOURCES:
+{cited_sources}
+
+CANDIDATE_SENTENCES:
+{sentences}

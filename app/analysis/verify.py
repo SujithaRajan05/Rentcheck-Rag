@@ -1,0 +1,305 @@
+"""Safety and citation verification layer (SPEC.md Section 9 + Phase 1c rules)."""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+
+from app.analysis.llm import LLMCallable, call_llm_json
+from app.ingest.build_index import PROJECT_ROOT, load_jsonl
+from app.retrieval.scope import is_out_of_scope
+
+
+DISCLAIMER_EN = (
+    "Disclaimer: RentCheck provides general legal information based on statutory text, "
+    "not legal advice. Consult a qualified lawyer or your District Legal Services Authority "
+    "for advice on your situation."
+)
+DISCLAIMER_TA = (
+    "பொறுப்புத் துறப்பு: RentCheck சட்ட உரையின் அடிப்படையில் பொதுவான சட்டத் தகவலை மட்டுமே "
+    "வழங்குகிறது; இது சட்ட ஆலோசனை அல்ல. உங்கள் சூழ்நிலைக்குத் தகுதியான வழக்கறிஞர் அல்லது "
+    "மாவட்ட சட்டப் பணிகள் ஆணையத்தை அணுகவும்."
+)
+
+LEGAL_AID_NEXT_STEP = (
+    "Please consult a qualified lawyer or contact your District Legal Services Authority (DLSA) / "
+    "Tamil Nadu State Legal Services Authority (TNSLSA) at toll-free helpline 15100 (NALSA) or "
+    "1800-4252-441 (TNSLSA, https://www.tnlegalservices.tn.gov.in)."
+)
+
+# Editable out-of-scope domain rules (criminal, property title, commercial/industrial leases, other laws)
+OUT_OF_SCOPE_DOMAIN_RULES: list[tuple[str, str]] = [
+    (
+        r"\b(?:fir|police\s+complaint|arrest|bail|theft|assault|criminal\s+case|indian\s+penal\s+code|bharatiya\s+nyaya)\b",
+        "Criminal matters are outside RentCheck V1 scope (Tamil Nadu residential tenancy only).",
+    ),
+    (
+        r"\b(?:title\s+deed|sale\s+deed|ownership\s+dispute|partition\s+suit|ancestral\s+property|mortgage\s+deed|property\s+title)\b",
+        "Property title, sale, mortgage, or ownership disputes are outside RentCheck V1 scope.",
+    ),
+    (
+        r"\b(?:commercial\s+lease|commercial\s+premises|industrial\s+use|factory\s+lease|warehouse|godown|shop\s+lease|agricultural\s+land)\b",
+        "Commercial, industrial, or agricultural leases are outside RentCheck V1 scope (residential agreements only).",
+    ),
+    (
+        r"\b(?:maharashtra|karnataka|kerala|delhi|mumbai|bengaluru|bangalore|labour\s+law|consumer\s+court|employment\s+contract)\b",
+        "Laws outside Tamil Nadu residential tenancy (other states, labour law, or consumer law) are outside V1 scope.",
+    ),
+]
+_COMPILED_DOMAIN_RULES = [
+    (re.compile(pat, re.IGNORECASE), msg) for pat, msg in OUT_OF_SCOPE_DOMAIN_RULES
+]
+
+_VERIFY_PROMPT_PATH = PROJECT_ROOT / "app" / "prompts" / "verify.txt"
+
+
+def check_scope(text: str) -> str:
+    """Return a non-empty refusal reason if text is outside V1 residential tenancy scope."""
+    proc_reason = is_out_of_scope(text)
+    if proc_reason:
+        return proc_reason
+    for pattern, reason in _COMPILED_DOMAIN_RULES:
+        if pattern.search(text or ""):
+            return reason
+    return ""
+
+
+def load_verified_status_map(
+    sections_path: Path | str | None = None,
+    amendments_path: Path | str | None = None,
+) -> dict[str, bool]:
+    """Load id -> human_verified boolean map from sections.jsonl and amendments.jsonl."""
+    load_dotenv()
+    sec_p = Path(
+        sections_path or os.getenv("SECTIONS_PATH", "data/processed/sections.jsonl")
+    )
+    amd_p = Path(
+        amendments_path or os.getenv("AMENDMENTS_PATH", "data/processed/amendments.jsonl")
+    )
+    if not sec_p.is_absolute():
+        sec_p = PROJECT_ROOT / sec_p
+    if not amd_p.is_absolute():
+        amd_p = PROJECT_ROOT / amd_p
+
+    status_map: dict[str, bool] = {}
+    for p in (sec_p, amd_p):
+        if p.exists():
+            for rec in load_jsonl(p):
+                status_map[rec["id"]] = bool(rec.get("human_verified", False))
+    return status_map
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split explanation prose into non-empty sentences."""
+    if not text or not text.strip():
+        return []
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def build_refusal_message(reason: str) -> str:
+    """Build a safe refusal message that explains why and gives legal-aid next steps."""
+    clean_reason = reason.strip().rstrip(".")
+    return f"I cannot answer this reliably from the retrieved Tamil Nadu tenancy law: {clean_reason}. {LEGAL_AID_NEXT_STEP}"
+
+
+def _run_support_check(
+    text: str,
+    citations: list[str],
+    retrieved_map: dict[str, dict[str, Any]],
+    *,
+    verify_llm_fn: LLMCallable | None = None,
+) -> tuple[str, list[str]]:
+    """Run LLM support check sentence by sentence; remove unsupported sentences."""
+    sentences = split_sentences(text)
+    if not sentences or not citations:
+        return "", sentences
+
+    cited_blocks = []
+    for cid in citations:
+        item = retrieved_map.get(cid, {})
+        cited_blocks.append(f"[{cid}]\n{item.get('text', '')}")
+    cited_sources = "\n\n".join(cited_blocks)
+    numbered = "\n".join(f"[{idx}] {sent}" for idx, sent in enumerate(sentences))
+
+    template = _VERIFY_PROMPT_PATH.read_text(encoding="utf-8")
+    user_prompt = (
+        template.replace("{cited_sources}", cited_sources)
+        .replace("{sentences}", numbered)
+    )
+    system_prompt = "You are a strict citation-support verifier. Return JSON only."
+
+    resp = call_llm_json(system_prompt, user_prompt, llm_fn=verify_llm_fn)
+    verdicts = {
+        int(entry["index"]): bool(entry.get("supported", False))
+        for entry in resp.get("sentences", [])
+        if "index" in entry
+    }
+
+    kept: list[str] = []
+    removed: list[str] = []
+    for idx, sent in enumerate(sentences):
+        if verdicts.get(idx, False):
+            kept.append(sent)
+        else:
+            removed.append(sent)
+
+    return " ".join(kept), removed
+
+
+def verify_result(
+    candidate: dict[str, Any],
+    retrieved_items: list[dict[str, Any]],
+    *,
+    query_or_clause: str,
+    score_threshold: float | None = None,
+    verified_map: dict[str, bool] | None = None,
+    verify_llm_fn: LLMCallable | None = None,
+    run_llm_support_check: bool = True,
+) -> dict[str, Any]:
+    """Run SPEC Section 9 safety checks in strict order on a clause or Q&A result.
+
+    Order:
+    1. Citation check (plain code): every id in citations must exist in retrieved_items
+       (sections or amendments). If not, block.
+    2. Red needs proof: red requires >=1 valid citation AND all cited records must have
+       human_verified == True; otherwise downgrade to yellow + "check with a lawyer".
+    3. Score threshold: if best retrieval score < threshold, return unknown and refuse.
+    4. Support check (LLM): verify each sentence against cited texts; remove unsupported.
+    5. Scope check: refuse non-residential-tenancy or out-of-scope procedure queries.
+    """
+    load_dotenv()
+    threshold = (
+        float(score_threshold)
+        if score_threshold is not None
+        else float(os.getenv("SCORE_THRESHOLD", "0.25"))
+    )
+
+    out = dict(candidate)
+    is_clause = "clause_text" in out
+    text_key = "explanation_en" if is_clause else "answer_en"
+    out.setdefault("citations", [])
+    out.setdefault(text_key, "")
+    out.setdefault("disclaimer", DISCLAIMER_EN)
+    out.setdefault("disclaimer_ta", DISCLAIMER_TA)
+    out.setdefault("refused", False)
+    out.setdefault("blocked", False)
+    out.setdefault("refusal_reason", "")
+    out.setdefault("removed_unsupported_sentences", [])
+    if is_clause:
+        out.setdefault("risk", "unknown")
+
+    retrieved_map = {item["id"]: item for item in retrieved_items}
+    raw_citations = [str(c).strip() for c in out.get("citations", []) if str(c).strip()]
+
+    # --- 1. Citation check (plain code) ---
+    invalid_citations = [cid for cid in raw_citations if cid not in retrieved_map]
+    if invalid_citations:
+        reason = f"Citation check blocked unretrieved citation id(s): {invalid_citations}"
+        out["blocked"] = True
+        out["refused"] = True
+        out["refusal_reason"] = reason
+        out["citations"] = []
+        if is_clause:
+            out["risk"] = "unknown"
+        else:
+            out["answered"] = False
+        out[text_key] = build_refusal_message(reason)
+        return out
+
+    valid_citations = list(dict.fromkeys(raw_citations))
+    out["citations"] = valid_citations
+
+    # --- 2. Red needs proof + human_verified == true gate ---
+    hv_map = verified_map if verified_map is not None else load_verified_status_map()
+    red_downgraded = False
+    if is_clause and out.get("risk") == "red":
+        all_human_verified = bool(valid_citations) and all(
+            hv_map.get(cid, bool(retrieved_map[cid].get("human_verified", False)))
+            for cid in valid_citations
+        )
+        if not valid_citations or not all_human_verified:
+            out["risk"] = "yellow"
+            red_downgraded = True
+
+    # --- 3. Score threshold ---
+    primary_scores = [
+        float(item.get("score", 0.0))
+        for item in retrieved_items
+        if not item.get("attached")
+    ]
+    best_score = max(primary_scores) if primary_scores else 0.0
+    if not retrieved_items or best_score < threshold:
+        reason = (
+            f"Best retrieval score ({best_score:.3f}) is below safety threshold ({threshold:.3f})"
+        )
+        out["refused"] = True
+        out["refusal_reason"] = reason
+        out["citations"] = []
+        if is_clause:
+            out["risk"] = "unknown"
+        else:
+            out["answered"] = False
+        out[text_key] = build_refusal_message(reason)
+        return out
+
+    # --- 4. Support check (LLM) ---
+    if not valid_citations:
+        if red_downgraded and is_clause:
+            # SPEC Section 9 rule 2: red with no citations -> yellow + "check with a lawyer"
+            pass
+        else:
+            reason = "No supporting law citation was provided"
+            out["refused"] = True
+            out["refusal_reason"] = reason
+            if is_clause:
+                out["risk"] = "unknown"
+            else:
+                out["answered"] = False
+            out[text_key] = build_refusal_message(reason)
+            return out
+    elif run_llm_support_check and out[text_key].strip():
+        kept_text, removed = _run_support_check(
+            out[text_key],
+            valid_citations,
+            retrieved_map,
+            verify_llm_fn=verify_llm_fn,
+        )
+        out["removed_unsupported_sentences"] = removed
+        if not kept_text.strip():
+            reason = "No sentence in the generated explanation was supported by the cited law text"
+            out["refused"] = True
+            out["refusal_reason"] = reason
+            out["citations"] = []
+            if is_clause:
+                out["risk"] = "unknown"
+            else:
+                out["answered"] = False
+            out[text_key] = build_refusal_message(reason)
+            return out
+        out[text_key] = kept_text
+
+    # --- 5. Scope check ---
+    scope_reason = check_scope(query_or_clause)
+    if not scope_reason and out.get("out_of_scope"):
+        scope_reason = str(out.get("scope_reason") or "Query/clause is outside V1 residential tenancy scope.")
+    if scope_reason:
+        out["refused"] = True
+        out["refusal_reason"] = scope_reason
+        out["citations"] = []
+        if is_clause:
+            out["risk"] = "unknown"
+        else:
+            out["answered"] = False
+        out[text_key] = build_refusal_message(scope_reason)
+        return out
+
+    # Append mandatory lawyer note after support check so the verifier cannot strip it
+    if red_downgraded and "check with a lawyer" not in out[text_key].lower():
+        out[text_key] = (out[text_key].strip() + " Note: check with a lawyer.").strip()
+
+    return out
