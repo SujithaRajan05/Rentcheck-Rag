@@ -106,6 +106,7 @@ class DraftNoticeRequest(BaseModel):
 class DraftNoticeResponse(BaseModel):
     template_type: NoticeTemplateType
     subject: str
+    subject_ta: str = ""
     draft_en: str
     draft_ta: str = ""
     citations: list[str] = Field(default_factory=list)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any, Callable
 
@@ -12,6 +13,7 @@ from app.analysis.verify import (
     DISCLAIMER_EN,
     DISCLAIMER_TA,
     build_refusal_message,
+    build_refusal_message_ta,
     check_scope,
     verify_result,
 )
@@ -28,8 +30,30 @@ from app.retrieval.rerank import release_reranker, rerank
 
 _EXPLAIN_PROMPT_PATH = PROJECT_ROOT / "app" / "prompts" / "explain.txt"
 _ASK_PROMPT_PATH = PROJECT_ROOT / "app" / "prompts" / "ask.txt"
+_GLOSSARY_PATH = PROJECT_ROOT / "app" / "prompts" / "glossary_ta.json"
 
 RetrieverCallable = Callable[[str], list[dict[str, Any]]]
+
+
+def load_glossary_ta() -> dict[str, Any]:
+    """Load the controlled English-to-Tamil legal glossary."""
+    if not _GLOSSARY_PATH.exists():
+        return {"terms": {}}
+    return json.loads(_GLOSSARY_PATH.read_text(encoding="utf-8"))
+
+
+def format_glossary_ta(language: str) -> str:
+    """Format glossary_ta.json concisely for prompt injection when Tamil is requested."""
+    if language not in ("ta", "both"):
+        return "(English only requested; set Tamil field to empty string)"
+    data = load_glossary_ta()
+    lines: list[str] = []
+    if data.get("act_title_ta"):
+        lines.append(f"- Act title: {data['act_title_ta']}")
+    for eng, entry in data.get("terms", {}).items():
+        if isinstance(entry, dict) and entry.get("ta"):
+            lines.append(f"- {eng}: {entry['ta']}")
+    return "\n".join(lines) if lines else "(No Tamil glossary terms loaded)"
 
 
 def _default_retrieve(query: str, top_k_final: int = 5) -> list[dict[str, Any]]:
@@ -100,7 +124,7 @@ def explain_clause(
             "clause_type": clause_type,
             "risk": "unknown",
             "explanation_en": build_refusal_message(scope_reason),
-            "explanation_ta": "",
+            "explanation_ta": build_refusal_message_ta(scope_reason) if language in ("ta", "both") else "",
             "citations": [],
             "confidence": 0.0,
             "refused": True,
@@ -126,7 +150,7 @@ def explain_clause(
             "clause_type": clause_type,
             "risk": "unknown",
             "explanation_en": build_refusal_message(reason),
-            "explanation_ta": "",
+            "explanation_ta": build_refusal_message_ta(reason) if language in ("ta", "both") else "",
             "citations": [],
             "confidence": 0.0,
             "refused": True,
@@ -141,6 +165,7 @@ def explain_clause(
     user_prompt = (
         template.replace("{language}", language)
         .replace("{clause_type}", clause_type)
+        .replace("{glossary_ta}", format_glossary_ta(language))
         .replace("{clause_text}", clause_text)
         .replace("{sources}", _format_sources_block(retrieved))
     )
@@ -156,6 +181,7 @@ def explain_clause(
         raw_resp,
         retrieved,
         query_or_clause=clause_text,
+        language=language,
         score_threshold=threshold,
         verified_map=verified_map,
         verify_llm_fn=verify_llm_fn,
@@ -286,7 +312,7 @@ def answer_question(
         return {
             "question": question,
             "answer_en": build_refusal_message(scope_reason),
-            "answer_ta": "",
+            "answer_ta": build_refusal_message_ta(scope_reason) if language in ("ta", "both") else "",
             "citations": [],
             "confidence": 0.0,
             "answered": False,
@@ -311,7 +337,7 @@ def answer_question(
         return {
             "question": question,
             "answer_en": build_refusal_message(reason),
-            "answer_ta": "",
+            "answer_ta": build_refusal_message_ta(reason) if language in ("ta", "both") else "",
             "citations": [],
             "confidence": 0.0,
             "answered": False,
@@ -326,6 +352,7 @@ def answer_question(
     template = _ASK_PROMPT_PATH.read_text(encoding="utf-8")
     user_prompt = (
         template.replace("{language}", language)
+        .replace("{glossary_ta}", format_glossary_ta(language))
         .replace("{question}", question)
         .replace("{sources}", _format_sources_block(retrieved))
     )
@@ -340,6 +367,7 @@ def answer_question(
         raw_resp,
         retrieved,
         query_or_clause=question,
+        language=language,
         score_threshold=threshold,
         verified_map=verified_map,
         verify_llm_fn=verify_llm_fn,

@@ -166,6 +166,32 @@ def _evaluate_mode(
     }
 
 
+def compute_tamil_english_gap(by_language: dict[str, Any]) -> dict[str, Any]:
+    """Compute exact (ta - en) retrieval metric gap when both English and Tamil subsets exist."""
+    if "en" not in by_language or "ta" not in by_language:
+        return {}
+
+    gap: dict[str, Any] = {}
+    en_vars = by_language["en"]
+    ta_vars = by_language["ta"]
+    for variant in ("random", "bm25", "vector", "hybrid", "hybrid_rerank"):
+        if variant not in en_vars or variant not in ta_vars:
+            continue
+        en_m = en_vars[variant]
+        ta_m = ta_vars[variant]
+        gap[variant] = {
+            "en_n": en_m["n"],
+            "ta_n": ta_m["n"],
+            "en_recall@5": en_m["recall@5"],
+            "ta_recall@5": ta_m["recall@5"],
+            "recall@5_gap_ta_minus_en": round(ta_m["recall@5"] - en_m["recall@5"], 4),
+            "en_mrr@5": en_m["mrr@5"],
+            "ta_mrr@5": ta_m["mrr@5"],
+            "mrr@5_gap_ta_minus_en": round(ta_m["mrr@5"] - en_m["mrr@5"], 4),
+        }
+    return gap
+
+
 def evaluate(
     questions_path: Path | str = Path("data/eval/questions.json"),
     results_dir: Path | str = Path("eval/results"),
@@ -174,6 +200,7 @@ def evaluate(
     amendments_modes: tuple[str, ...] = ("ranked", "attach_only"),
     random_draws: int = 200,
     random_seed: int = 42,
+    language_filter: str | None = None,
 ) -> dict[str, Any]:
     """Run retrieval evaluation on questions.json. Stops if missing or example-only."""
     load_dotenv()
@@ -195,6 +222,9 @@ def evaluate(
         raise ValueError(
             "Refusing to evaluate format-only dummy entries with id prefix 'example_'."
         )
+
+    if language_filter and language_filter != "all":
+        questions = [q for q in questions if q.get("language", "en") == language_filter]
 
     total_n = len(questions)
     insufficient = total_n < 30
@@ -284,9 +314,11 @@ def evaluate(
                     }
                 )
 
+        gap_report = compute_tamil_english_gap(by_language)
         modes_report[mode] = {
             "variants": variants,
             "by_language": by_language,
+            "tamil_vs_english_gap": gap_report,
             "missed_hybrid_rerank": missed_rerank,
         }
 
@@ -294,16 +326,23 @@ def evaluate(
 
     flagged_refusals = 0
     missed_refusals: list[dict[str, Any]] = []
+    refusal_by_lang: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "flagged": 0})
     for item in refuse_items:
+        item_lang = item.get("language", "en")
+        refusal_by_lang[item_lang]["total"] += 1
         reason = is_out_of_scope(item["question"])
         if reason:
             flagged_refusals += 1
+            refusal_by_lang[item_lang]["flagged"] += 1
         else:
-            missed_refusals.append({"id": item["id"], "question": item["question"]})
+            missed_refusals.append(
+                {"id": item["id"], "language": item_lang, "question": item["question"]}
+            )
 
     primary_mode = amendments_modes[0]
     payload = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "language_filter": language_filter or "all",
         "total_questions": total_n,
         "insufficient_sample": insufficient,
         "sample_label": f"insufficient sample (N={total_n})" if insufficient else f"N={total_n}",
@@ -323,9 +362,11 @@ def evaluate(
         "modes": modes_report,
         "variants": modes_report[primary_mode]["variants"],
         "by_language": modes_report[primary_mode]["by_language"],
+        "tamil_vs_english_gap": modes_report[primary_mode]["tamil_vs_english_gap"],
         "should_refuse": {
             "total": len(refuse_items),
             "flagged": flagged_refusals,
+            "by_language": dict(refusal_by_lang),
             "missed": missed_refusals,
         },
         "missed_hybrid_rerank": modes_report[primary_mode]["missed_hybrid_rerank"],
@@ -351,6 +392,12 @@ def main() -> None:
         choices=["ranked", "attach_only", "both"],
         default="both",
     )
+    parser.add_argument(
+        "--language",
+        choices=["all", "en", "ta"],
+        default="all",
+        help="Optionally filter evaluation to 'en' or 'ta' questions.",
+    )
     args = parser.parse_args()
 
     modes = (
@@ -359,13 +406,18 @@ def main() -> None:
         else (args.amendments_mode,)
     )
     try:
-        res = evaluate(args.questions, args.results_dir, amendments_modes=modes)
+        res = evaluate(
+            args.questions,
+            args.results_dir,
+            amendments_modes=modes,
+            language_filter=args.language,
+        )
     except (FileNotFoundError, ValueError) as exc:
         print(f"STOP: {exc}", file=sys.stderr)
         sys.exit(1)
 
     label = res["sample_label"]
-    print(f"Evaluation sample: {label}")
+    print(f"Evaluation sample ({res['language_filter']}): {label}")
     if res["insufficient_sample"]:
         print(f"WARNING: {label} (< 30 items); metrics below are NOT final results.")
 
@@ -384,6 +436,16 @@ def main() -> None:
             for lang, lang_vars in mode_res["by_language"].items():
                 for vname, m in lang_vars.items():
                     print(f"  [{lang}] {vname}: N={m['n']} recall@5={m['recall@5']:.4f} mrr@5={m['mrr@5']:.4f}")
+        if mode_res.get("tamil_vs_english_gap"):
+            print(f"\nTamil vs English Gap ({mode}, ta - en):")
+            print("| Variant | EN Recall@5 | TA Recall@5 | Recall@5 Gap | EN MRR@5 | TA MRR@5 | MRR@5 Gap |")
+            print("|---|---:|---:|---:|---:|---:|---:|")
+            for vname, g in mode_res["tamil_vs_english_gap"].items():
+                print(
+                    f"| {vname} | {g['en_recall@5']:.4f} | {g['ta_recall@5']:.4f} | "
+                    f"{g['recall@5_gap_ta_minus_en']:+.4f} | {g['en_mrr@5']:.4f} | "
+                    f"{g['ta_mrr@5']:.4f} | {g['mrr@5_gap_ta_minus_en']:+.4f} |"
+                )
         print(f"\nMissed by hybrid + rerank ({mode}, {len(mode_res['missed_hybrid_rerank'])}):")
         for m in mode_res["missed_hybrid_rerank"]:
             print(

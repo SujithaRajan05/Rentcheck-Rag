@@ -150,11 +150,16 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
             <div>
               <p className="text-xs font-semibold text-slate-500">Subject</p>
               <p className="text-sm font-medium text-slate-900">{draftResult.subject}</p>
+              {draftResult.subject_ta && (
+                <p className="mt-0.5 text-sm font-medium text-slate-700">{draftResult.subject_ta}</p>
+              )}
             </div>
 
-            <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-sans text-sm leading-relaxed text-slate-800">
-              {draftResult.draft_en}
-            </pre>
+            {language !== "ta" && (
+              <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-sans text-sm leading-relaxed text-slate-800">
+                {draftResult.draft_en}
+              </pre>
+            )}
 
             {draftResult.draft_ta && (
               <div>
@@ -163,6 +168,12 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
                   {draftResult.draft_ta}
                 </pre>
               </div>
+            )}
+
+            {language === "ta" && !draftResult.draft_ta && draftResult.draft_en && (
+              <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-sans text-sm leading-relaxed text-slate-800">
+                {draftResult.draft_en}
+              </pre>
             )}
 
             {draftResult.citations && draftResult.citations.length > 0 && (

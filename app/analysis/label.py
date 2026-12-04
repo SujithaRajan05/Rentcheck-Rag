@@ -26,63 +26,72 @@ _KEYWORD_RULES: list[tuple[str, re.Pattern[str]]] = [
     (
         "security_deposit",
         re.compile(
-            r"\b(?:security\s+deposit|refundable\s+deposit|advance\s+deposit|caution\s+deposit|deposit\s+refund)\b",
+            r"\b(?:security\s+deposit|refundable\s+deposit|advance\s+deposit|caution\s+deposit|deposit\s+refund)\b"
+            r"|பாதுகாப்பு\s*வைப்பு|வைப்புத்\s*தொகை|முன்பணம்",
             re.IGNORECASE,
         ),
     ),
     (
         "lock_in",
         re.compile(
-            r"\b(?:lock[- ]?in|minimum\s+(?:stay|tenancy|period)|cannot\s+vacate\s+before)\b",
+            r"\b(?:lock[- ]?in|minimum\s+(?:stay|tenancy|period)|cannot\s+vacate\s+before)\b"
+            r"|உறுதிப்படுத்தப்பட்ட\s*(?:குடியிருப்பு\s*)?காலம்|குறைந்தபட்ச\s*காலம்",
             re.IGNORECASE,
         ),
     ),
     (
         "rent_increase",
         re.compile(
-            r"\b(?:rent\s+increase|increase\s+(?:in|of)\s+(?:the\s+)?rent|escalation|enhance(?:ment)?\s+of\s+rent|revision\s+of\s+rent|annual\s+increment)\b",
+            r"\b(?:rent\s+increase|increase\s+(?:in|of)\s+(?:the\s+)?rent|escalation|enhance(?:ment)?\s+of\s+rent|revision\s+of\s+rent|annual\s+increment)\b"
+            r"|வாடகை\s*உயர்வு|வாடகை\s*அதிகரிப்பு",
             re.IGNORECASE,
         ),
     ),
     (
         "subletting",
         re.compile(
-            r"\b(?:sub[- ]?let(?:ting)?|sub[- ]?tenan(?:t|cy)|assign(?:ing)?\s+(?:the\s+)?(?:lease|tenancy|premises)|part\s+with\s+possession)\b",
+            r"\b(?:sub[- ]?let(?:ting)?|sub[- ]?tenan(?:t|cy)|assign(?:ing)?\s+(?:the\s+)?(?:lease|tenancy|premises)|part\s+with\s+possession)\b"
+            r"|உள்வாடகை|துணைக்?\s*குத்தகை",
             re.IGNORECASE,
         ),
     ),
     (
         "eviction",
         re.compile(
-            r"\b(?:evict(?:ion)?|repossess(?:ion)?|recovery\s+of\s+possession|forfeit|summary\s+ejectment|vacate\s+immediately\s+upon\s+default)\b",
+            r"\b(?:evict(?:ion)?|repossess(?:ion)?|recovery\s+of\s+possession|forfeit|summary\s+ejectment|vacate\s+immediately\s+upon\s+default)\b"
+            r"|வெளியேற்ற|காலி\s*செய்ய",
             re.IGNORECASE,
         ),
     ),
     (
         "notice_period",
         re.compile(
-            r"\b(?:notice\s+period|prior\s+(?:written\s+)?notice|months?\s+notice|days?\s+notice|terminat(?:e|ion)\s+by\s+giving|give\s+up\s+possession)\b",
+            r"\b(?:notice\s+period|prior\s+(?:written\s+)?notice|months?\s+notice|days?\s+notice|terminat(?:e|ion)\s+by\s+giving|give\s+up\s+possession)\b"
+            r"|அறிவிப்புக்?\s*காலம்|முன்னறிவிப்பு",
             re.IGNORECASE,
         ),
     ),
     (
         "repairs",
         re.compile(
-            r"\b(?:repairs?|structural\s+(?:defect|damage)|whitewashing|painting|plumbing|leakage|wear\s+and\s+tear|uninhabitable)\b",
+            r"\b(?:repairs?|structural\s+(?:defect|damage)|whitewashing|painting|plumbing|leakage|wear\s+and\s+tear|uninhabitable)\b"
+            r"|பழுதுபார்ப்பு|பழுது\s*நீக்க",
             re.IGNORECASE,
         ),
     ),
     (
         "maintenance",
         re.compile(
-            r"\b(?:maintenance|society\s+charges?|common\s+(?:area|facilities)|electricity|water\s+charges?|utility\s+bills?|essential\s+services?)\b",
+            r"\b(?:maintenance|society\s+charges?|common\s+(?:area|facilities)|electricity|water\s+charges?|utility\s+bills?|essential\s+services?)\b"
+            r"|பராமரிப்பு|தண்ணீர்|மின்சாரம்|அத்தியாவசிய\s*சேவை",
             re.IGNORECASE,
         ),
     ),
     (
         "rent_amount",
         re.compile(
-            r"\b(?:monthly\s+rent|rent\s+payable|pay\s+(?:a\s+)?rent\s+of|rent\s+shall\s+be|due\s+on\s+or\s+before)\b",
+            r"\b(?:monthly\s+rent|rent\s+payable|pay\s+(?:a\s+)?rent\s+of|rent\s+shall\s+be|due\s+on\s+or\s+before)\b"
+            r"|மாதாந்திர\s*வாடகை|வாடகைத்?\s*தொகை",
             re.IGNORECASE,
         ),
     ),

@@ -30,23 +30,32 @@ LEGAL_AID_NEXT_STEP = (
     "Tamil Nadu State Legal Services Authority (TNSLSA) at toll-free helpline 15100 (NALSA) or "
     "1800-4252-441 (TNSLSA, https://www.tnlegalservices.tn.gov.in)."
 )
+LEGAL_AID_NEXT_STEP_TA = (
+    "தயவுசெய்து தகுதியான வழக்கறிஞர் அல்லது மாவட்ட சட்டப் பணிகள் ஆணையம் (DLSA) / "
+    "தமிழ்நாடு மாநில சட்டப் பணிகள் ஆணையத்தை (TNSLSA) இலவச உதவி எண் 15100 (NALSA) அல்லது "
+    "1800-4252-441 (TNSLSA, https://www.tnlegalservices.tn.gov.in) மூலம் அணுகவும்."
+)
 
 # Editable out-of-scope domain rules (criminal, property title, commercial/industrial leases, other laws)
 OUT_OF_SCOPE_DOMAIN_RULES: list[tuple[str, str]] = [
     (
-        r"\b(?:fir|police\s+complaint|arrest|bail|theft|assault|criminal\s+case|indian\s+penal\s+code|bharatiya\s+nyaya)\b",
+        r"\b(?:fir|police\s+complaint|arrest|bail|theft|assault|criminal\s+case|indian\s+penal\s+code|bharatiya\s+nyaya)\b"
+        r"|குற்ற\s*வழக்கு|காவல்\s*நிலையம்|எஃப்ஐஆர்|பிணை",
         "Criminal matters are outside RentCheck V1 scope (Tamil Nadu residential tenancy only).",
     ),
     (
-        r"\b(?:title\s+deed|sale\s+deed|ownership\s+dispute|partition\s+suit|ancestral\s+property|mortgage\s+deed|property\s+title)\b",
+        r"\b(?:title\s+deed|sale\s+deed|ownership\s+dispute|partition\s+suit|ancestral\s+property|mortgage\s+deed|property\s+title)\b"
+        r"|சொத்து\s*உரிமை|விற்பனை\s*பத்திரம்|பாகப்பிரிவினை|அடமானப்?\s*பத்திரம்",
         "Property title, sale, mortgage, or ownership disputes are outside RentCheck V1 scope.",
     ),
     (
-        r"\b(?:commercial\s+lease|commercial\s+premises|industrial\s+use|factory\s+lease|warehouse|godown|shop\s+lease|agricultural\s+land)\b",
+        r"\b(?:commercial\s+lease|commercial\s+premises|industrial\s+use|factory\s+lease|warehouse|godown|shop\s+lease|agricultural\s+land)\b"
+        r"|வணிக\s*வாடகை|கடை\s*வாடகை|தொழிற்சாலை|விவசாய\s*நிலம்",
         "Commercial, industrial, or agricultural leases are outside RentCheck V1 scope (residential agreements only).",
     ),
     (
-        r"\b(?:maharashtra|karnataka|kerala|delhi|mumbai|bengaluru|bangalore|labour\s+law|consumer\s+court|employment\s+contract)\b",
+        r"\b(?:maharashtra|karnataka|kerala|delhi|mumbai|bengaluru|bangalore|labour\s+law|consumer\s+court|employment\s+contract)\b"
+        r"|தொழிலாளர்\s*சட்டம்|நுகர்வோர்\s*நீதிமன்றம்",
         "Laws outside Tamil Nadu residential tenancy (other states, labour law, or consumer law) are outside V1 scope.",
     ),
 ]
@@ -107,6 +116,15 @@ def build_refusal_message(reason: str) -> str:
     return f"I cannot answer this reliably from the retrieved Tamil Nadu tenancy law: {clean_reason}. {LEGAL_AID_NEXT_STEP}"
 
 
+def build_refusal_message_ta(reason: str) -> str:
+    """Build a safe Tamil refusal message with legal-aid next steps."""
+    clean_reason = reason.strip().rstrip(".")
+    return (
+        "கிடைக்கப்பெற்ற தமிழ்நாடு குடியிருப்பு வாடகைச் சட்ட உரையின் அடிப்படையில் "
+        f"இதற்கு உறுதியான பதிலளிக்க முடியவில்லை ({clean_reason}). {LEGAL_AID_NEXT_STEP_TA}"
+    )
+
+
 def _run_support_check(
     text: str,
     citations: list[str],
@@ -156,6 +174,7 @@ def verify_result(
     retrieved_items: list[dict[str, Any]],
     *,
     query_or_clause: str,
+    language: str = "en",
     score_threshold: float | None = None,
     verified_map: dict[str, bool] | None = None,
     verify_llm_fn: LLMCallable | None = None,
@@ -182,8 +201,11 @@ def verify_result(
     out = dict(candidate)
     is_clause = "clause_text" in out
     text_key = "explanation_en" if is_clause else "answer_en"
+    ta_key = "explanation_ta" if is_clause else "answer_ta"
+    want_ta = language in ("ta", "both")
     out.setdefault("citations", [])
     out.setdefault(text_key, "")
+    out.setdefault(ta_key, "")
     out.setdefault("disclaimer", DISCLAIMER_EN)
     out.setdefault("disclaimer_ta", DISCLAIMER_TA)
     out.setdefault("refused", False)
@@ -193,14 +215,9 @@ def verify_result(
     if is_clause:
         out.setdefault("risk", "unknown")
 
-    retrieved_map = {item["id"]: item for item in retrieved_items}
-    raw_citations = [str(c).strip() for c in out.get("citations", []) if str(c).strip()]
-
-    # --- 1. Citation check (plain code) ---
-    invalid_citations = [cid for cid in raw_citations if cid not in retrieved_map]
-    if invalid_citations:
-        reason = f"Citation check blocked unretrieved citation id(s): {invalid_citations}"
-        out["blocked"] = True
+    def _apply_refusal(reason: str, *, blocked: bool = False) -> dict[str, Any]:
+        if blocked:
+            out["blocked"] = True
         out["refused"] = True
         out["refusal_reason"] = reason
         out["citations"] = []
@@ -209,7 +226,18 @@ def verify_result(
         else:
             out["answered"] = False
         out[text_key] = build_refusal_message(reason)
+        if want_ta:
+            out[ta_key] = build_refusal_message_ta(reason)
         return out
+
+    retrieved_map = {item["id"]: item for item in retrieved_items}
+    raw_citations = [str(c).strip() for c in out.get("citations", []) if str(c).strip()]
+
+    # --- 1. Citation check (plain code) ---
+    invalid_citations = [cid for cid in raw_citations if cid not in retrieved_map]
+    if invalid_citations:
+        reason = f"Citation check blocked unretrieved citation id(s): {invalid_citations}"
+        return _apply_refusal(reason, blocked=True)
 
     valid_citations = list(dict.fromkeys(raw_citations))
     out["citations"] = valid_citations
@@ -237,15 +265,7 @@ def verify_result(
         reason = (
             f"Best retrieval score ({best_score:.3f}) is below safety threshold ({threshold:.3f})"
         )
-        out["refused"] = True
-        out["refusal_reason"] = reason
-        out["citations"] = []
-        if is_clause:
-            out["risk"] = "unknown"
-        else:
-            out["answered"] = False
-        out[text_key] = build_refusal_message(reason)
-        return out
+        return _apply_refusal(reason)
 
     # --- 4. Support check (LLM) ---
     if not valid_citations:
@@ -253,53 +273,46 @@ def verify_result(
             # SPEC Section 9 rule 2: red with no citations -> yellow + "check with a lawyer"
             pass
         else:
-            reason = "No supporting law citation was provided"
-            out["refused"] = True
-            out["refusal_reason"] = reason
-            if is_clause:
-                out["risk"] = "unknown"
-            else:
-                out["answered"] = False
-            out[text_key] = build_refusal_message(reason)
-            return out
-    elif run_llm_support_check and out[text_key].strip():
-        kept_text, removed = _run_support_check(
-            out[text_key],
-            valid_citations,
-            retrieved_map,
-            verify_llm_fn=verify_llm_fn,
-        )
-        out["removed_unsupported_sentences"] = removed
-        if not kept_text.strip():
-            reason = "No sentence in the generated explanation was supported by the cited law text"
-            out["refused"] = True
-            out["refusal_reason"] = reason
-            out["citations"] = []
-            if is_clause:
-                out["risk"] = "unknown"
-            else:
-                out["answered"] = False
-            out[text_key] = build_refusal_message(reason)
-            return out
-        out[text_key] = kept_text
+            return _apply_refusal("No supporting law citation was provided")
+    elif run_llm_support_check:
+        has_en = bool(str(out.get(text_key, "")).strip())
+        has_ta = bool(str(out.get(ta_key, "")).strip())
+        if has_en:
+            kept_en, removed_en = _run_support_check(
+                out[text_key],
+                valid_citations,
+                retrieved_map,
+                verify_llm_fn=verify_llm_fn,
+            )
+            out["removed_unsupported_sentences"].extend(removed_en)
+            out[text_key] = kept_en
+        if has_ta:
+            kept_ta, removed_ta = _run_support_check(
+                out[ta_key],
+                valid_citations,
+                retrieved_map,
+                verify_llm_fn=verify_llm_fn,
+            )
+            out["removed_unsupported_sentences"].extend(removed_ta)
+            out[ta_key] = kept_ta
+
+        if (has_en or has_ta) and not str(out.get(text_key, "")).strip() and not str(out.get(ta_key, "")).strip():
+            return _apply_refusal(
+                "No sentence in the generated explanation was supported by the cited law text"
+            )
 
     # --- 5. Scope check ---
     scope_reason = check_scope(query_or_clause)
     if not scope_reason and out.get("out_of_scope"):
         scope_reason = str(out.get("scope_reason") or "Query/clause is outside V1 residential tenancy scope.")
     if scope_reason:
-        out["refused"] = True
-        out["refusal_reason"] = scope_reason
-        out["citations"] = []
-        if is_clause:
-            out["risk"] = "unknown"
-        else:
-            out["answered"] = False
-        out[text_key] = build_refusal_message(scope_reason)
-        return out
+        return _apply_refusal(scope_reason)
 
     # Append mandatory lawyer note after support check so the verifier cannot strip it
-    if red_downgraded and "check with a lawyer" not in out[text_key].lower():
-        out[text_key] = (out[text_key].strip() + " Note: check with a lawyer.").strip()
+    if red_downgraded:
+        if "check with a lawyer" not in str(out.get(text_key, "")).lower():
+            out[text_key] = (str(out.get(text_key, "")).strip() + " Note: check with a lawyer.").strip()
+        if str(out.get(ta_key, "")).strip() and "வழக்கறிஞரிடம்" not in out[ta_key]:
+            out[ta_key] = (out[ta_key].strip() + " குறிப்பு: வழக்கறிஞரிடம் சரிபார்க்கவும்.").strip()
 
     return out
