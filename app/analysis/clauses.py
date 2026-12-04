@@ -25,9 +25,22 @@ _HEADING_START_RE = re.compile(
 )
 
 _BOILERPLATE_END_RE = re.compile(
-    r"^\s*(?:IN\s+WITNESS\s+WHEREOF|WITNESSES?:|LANDLORD\s+SIGNATURE|TENANT\s+SIGNATURE)\b",
+    r"^\s*(?:IN\s+WITNESS\s+WHEREOF|WITNESSES?:|WITNESS\s+\d+\s*:|LANDLORD\s+SIGNATURE|TENANT\s+SIGNATURE|END\s+OF\s+AGREEMENT)\b",
     re.IGNORECASE,
 )
+
+_PREAMBLE_SKIP_RE = re.compile(
+    r"^(?:#|SYNTHETIC|RENTAL?\s+AGREEMENT|LEASE\s+AGREEMENT|THIS\s+(?:RENTAL?\s+)?AGREEMENT|"
+    r"(?:LANDLORD|TENANT)\s+DETAILS|NAME\s*:|ADDRESS\s*:)",
+    re.IGNORECASE,
+)
+
+
+def _strip_markdown_prefix(line: str) -> str:
+    """Remove leading Markdown headings/bold markers so numbered clauses and headings match."""
+    cleaned = re.sub(r"^\s*#{1,6}\s*", "", line)
+    cleaned = cleaned.replace("**", "").replace("__", "").strip()
+    return cleaned
 
 
 def _split_by_rules(text: str) -> list[str]:
@@ -40,25 +53,24 @@ def _split_by_rules(text: str) -> list[str]:
         ln = raw.strip()
         if not ln:
             continue
-        if _BOILERPLATE_END_RE.match(ln):
+        clean_ln = _strip_markdown_prefix(ln)
+        if not clean_ln:
+            continue
+        if _BOILERPLATE_END_RE.match(clean_ln):
             if current:
                 clauses.append(current)
                 current = []
             break
-        if _NUMBERED_START_RE.match(ln) or _HEADING_START_RE.match(ln):
+        if _NUMBERED_START_RE.match(clean_ln) or _HEADING_START_RE.match(clean_ln):
             if current:
                 clauses.append(current)
-            current = [ln]
+            current = [clean_ln]
         elif current:
-            current.append(ln)
+            current.append(clean_ln)
         else:
-            # Preamble lines before clause 1: keep only if they look substantive, else start buffer
-            if not re.match(
-                r"^(?:#|SYNTHETIC|RENTAL?\s+AGREEMENT|LEASE\s+AGREEMENT|THIS\s+AGREEMENT)",
-                ln,
-                re.IGNORECASE,
-            ):
-                current = [ln]
+            # Preamble lines before clause 1: skip title/party headers, keep substantive prose
+            if not _PREAMBLE_SKIP_RE.match(ln) and not _PREAMBLE_SKIP_RE.match(clean_ln):
+                current = [clean_ln]
 
     if current:
         clauses.append(current)

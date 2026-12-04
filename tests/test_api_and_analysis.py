@@ -258,3 +258,86 @@ def test_api_analyze_five_anonymised_agreements_and_endpoints():
     assert "9876543210" not in nb["draft_en"]
     assert "tenant@example.com" not in nb["draft_en"]
     assert nb["disclaimer"] == DISCLAIMER_EN
+
+
+def test_markdown_13_clauses_and_retrieval_only_fallback(monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    sample_md = """# RESIDENTIAL RENTAL AGREEMENT
+
+This Rental Agreement is made on 1st December 2026 between the following parties.
+
+**LANDLORD DETAILS**
+Name: Mr. Arun Kumar
+Address: Coimbatore, Tamil Nadu.
+
+**TENANT DETAILS**
+Name: Mr. Ravi Kumar
+Address: Coimbatore, Tamil Nadu.
+
+### 1. Property Details
+The landlord agrees to rent a residential house located in Coimbatore, Tamil Nadu.
+
+### 2. Monthly Rent
+The tenant agrees to pay a monthly rent of Rs. 12,000 on or before the 5th day of every month.
+
+### 3. Security Deposit
+The tenant shall pay an advance security deposit of Rs. 60,000 before occupying the property.
+
+### 4. Rent Increase
+The landlord reserves the right to increase the monthly rent by 25% at any time without prior notice.
+
+### 5. Agreement Duration
+The rental agreement shall remain valid for 11 months from 1st December 2026 to 31st October 2027.
+
+### 6. Notice Period
+The tenant must provide three months' written notice before vacating the property.
+
+### 7. Maintenance
+The tenant shall be responsible for electricity and water bills. Major structural repairs by landlord.
+
+### 8. Landlord Entry
+The landlord may enter the rented property at any time without informing the tenant.
+
+### 9. Subletting
+The tenant shall not sublet or transfer possession of the property without written consent.
+
+### 10. Eviction
+The landlord reserves the right to remove the tenant immediately without following any legal procedure.
+
+### 11. Property Registration
+The parties agree that registration of this rental agreement is not necessary under any circumstances.
+
+### 12. Security Deposit Refund
+The landlord agrees to refund the remaining security deposit within 30 days after the tenant vacates.
+
+### 13. Dispute Resolution
+Any disputes arising from this agreement shall be handled according to applicable laws in Tamil Nadu.
+
+**LANDLORD SIGNATURE:** __________________
+"""
+    clauses = split_clauses(sample_md, use_llm_fallback=False)
+    assert len(clauses) == 13
+    assert clauses[0].startswith("1. Property Details")
+    assert clauses[-1].startswith("13. Dispute Resolution")
+
+    app = create_app(retriever_fn=_fake_retriever, llm_fn=None)
+    client = TestClient(app)
+
+    h = client.get("/health")
+    assert h.status_code == 200
+    assert h.json()["llm_configured"] is False
+
+    resp = client.post("/analyze-text", json={"text": sample_md, "language": "en"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["mode"] == "retrieval_only"
+    assert body["clause_count"] == 13
+    assert body["clauses"][1]["risk"] == "unknown"
+    assert body["clauses"][1]["sources"][0]["id"] == "tn-tenancy-2017-s11"
+
+    ask_resp = client.post(
+        "/ask", json={"question": "What is the security deposit limit?", "language": "en"}
+    )
+    assert ask_resp.status_code == 200
+    assert ask_resp.json()["mode"] == "retrieval_only"
+    assert ask_resp.json()["sources"][0]["id"] == "tn-tenancy-2017-s11"

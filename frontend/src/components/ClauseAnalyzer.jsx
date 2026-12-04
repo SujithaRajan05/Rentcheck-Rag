@@ -353,6 +353,13 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
         </div>
       ) : (
         <div className="space-y-4" data-testid="analysis-results">
+          {analysis.mode === "retrieval_only" && analysis.notice && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-950">
+              <span className="font-bold">Statutory Retrieval-Only Mode: </span>
+              {analysis.notice}
+            </div>
+          )}
+
           {/* Risk Summary Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {[

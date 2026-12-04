@@ -6,16 +6,28 @@ import os
 from pathlib import Path
 from typing import Any, Callable
 
+import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.analysis.clauses import split_clauses
-from app.analysis.explain import answer_question, explain_clauses_batch
+from app.analysis.explain import (
+    _default_retrieve,
+    _default_retrieve_batch,
+    answer_question,
+    explain_clauses_batch,
+)
 from app.analysis.label import label_clause
 from app.analysis.llm import LLMCallable
-from app.analysis.verify import DISCLAIMER_EN, DISCLAIMER_TA
+from app.analysis.verify import (
+    DISCLAIMER_EN,
+    DISCLAIMER_TA,
+    build_refusal_message,
+    build_refusal_message_ta,
+    check_scope,
+)
 from app.api.notices import draft_notice_from_template
 from app.api.schemas import (
     AnalyzeResponse,
@@ -66,12 +78,15 @@ def create_app(
     app.state.verify_llm_fn = verify_llm_fn
     app.state.use_llm_clause_fallback = use_llm_clause_fallback
 
-    def _llm_fallback_enabled() -> bool:
-        if app.state.use_llm_clause_fallback is not None:
-            return bool(app.state.use_llm_clause_fallback)
+    def _llm_configured() -> bool:
         if app.state.llm_fn is not None:
             return True
         return bool(os.getenv("LLM_API_KEY", "").strip())
+
+    def _llm_fallback_enabled() -> bool:
+        if app.state.use_llm_clause_fallback is not None:
+            return bool(app.state.use_llm_clause_fallback)
+        return _llm_configured()
 
     def _run_analysis(raw_text: str, language: LanguageOption) -> AnalyzeResponse:
         redaction = redact_pii(raw_text)
@@ -95,13 +110,105 @@ def create_app(
             for ctext in raw_clauses
         ]
 
-        explained = explain_clauses_batch(
-            labeled,
-            language=language,
-            retriever_fn=app.state.retriever_fn,
-            llm_fn=app.state.llm_fn,
-            verify_llm_fn=app.state.verify_llm_fn,
-        )
+        if not _llm_configured():
+            notice_msg = (
+                "Running in statutory retrieval-only mode because LLM_API_KEY is not configured in .env. "
+                "Matched sections of Tamil Nadu Act 42 of 2017 are shown below; add LLM_API_KEY in .env "
+                "and restart the server for plain-language AI explanations and green/yellow/red grading."
+            )
+            in_scope_indices: list[int] = []
+            in_scope_texts: list[str] = []
+            scope_reasons: dict[int, str] = {}
+            for idx, (ctext, _) in enumerate(labeled):
+                reason = check_scope(ctext)
+                if reason:
+                    scope_reasons[idx] = reason
+                else:
+                    in_scope_indices.append(idx)
+                    in_scope_texts.append(ctext)
+
+            retrieved_map: dict[int, list[dict[str, Any]]] = {}
+            if in_scope_texts:
+                if app.state.retriever_fn is not None:
+                    for idx, ctext in zip(in_scope_indices, in_scope_texts):
+                        retrieved_map[idx] = app.state.retriever_fn(ctext)
+                else:
+                    batch_res = _default_retrieve_batch(in_scope_texts)
+                    for idx, ret in zip(in_scope_indices, batch_res):
+                        retrieved_map[idx] = ret
+
+            clause_models: list[ClauseResult] = []
+            for idx, (ctext, ctype) in enumerate(labeled):
+                if idx in scope_reasons:
+                    reason = scope_reasons[idx]
+                    clause_models.append(
+                        ClauseResult(
+                            clause_text=ctext,
+                            clause_type=ctype,
+                            risk="unknown",
+                            explanation_en=build_refusal_message(reason),
+                            explanation_ta=(
+                                build_refusal_message_ta(reason) if language in ("ta", "both") else ""
+                            ),
+                            citations=[],
+                            confidence=0.0,
+                            refused=True,
+                            blocked=False,
+                            refusal_reason=reason,
+                            sources=[],
+                            disclaimer=DISCLAIMER_EN,
+                        )
+                    )
+                else:
+                    ret = retrieved_map.get(idx, [])
+                    clause_models.append(
+                        ClauseResult(
+                            clause_text=ctext,
+                            clause_type=ctype,
+                            risk="unknown",
+                            explanation_en=(
+                                "Statutory retrieval-only mode (LLM_API_KEY is not configured in .env). "
+                                "Review the matched Tamil Nadu Act 42 of 2017 sections below for this clause. "
+                                "Note: check with a lawyer."
+                            ),
+                            explanation_ta=(
+                                "சட்டப் பிரிவு தேடல் நிலை மட்டுமே (.env கோப்பில் LLM_API_KEY இல்லை). "
+                                "கீழே காட்டப்பட்டுள்ள தமிழ்நாடு சட்டம் 42 / 2017 பிரிவுகளைப் பார்க்கவும். "
+                                "குறிப்பு: வழக்கறிஞரிடம் சரிபார்க்கவும்."
+                                if language in ("ta", "both")
+                                else ""
+                            ),
+                            citations=[],
+                            confidence=0.0,
+                            refused=False,
+                            blocked=False,
+                            refusal_reason="",
+                            sources=ret,
+                            disclaimer=DISCLAIMER_EN,
+                        )
+                    )
+
+            return AnalyzeResponse(
+                language=language,
+                clause_count=len(clause_models),
+                redaction_counts=redaction.counts,
+                clauses=clause_models,
+                disclaimer=DISCLAIMER_EN,
+                disclaimer_ta=DISCLAIMER_TA,
+                mode="retrieval_only",
+                notice=notice_msg,
+            )
+
+        try:
+            explained = explain_clauses_batch(
+                labeled,
+                language=language,
+                retriever_fn=app.state.retriever_fn,
+                llm_fn=app.state.llm_fn,
+                verify_llm_fn=app.state.verify_llm_fn,
+            )
+        except (RuntimeError, httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
         clause_models = [ClauseResult(**item) for item in explained]
         return AnalyzeResponse(
@@ -121,6 +228,7 @@ def create_app(
             status="ok",
             version="0.1.0",
             index_ready=bm25_path.exists() and chroma_dir.exists(),
+            llm_configured=_llm_configured(),
             disclaimer=DISCLAIMER_EN,
         )
 
@@ -188,13 +296,70 @@ def create_app(
     @app.post("/ask", response_model=AskResponse)
     def ask_endpoint(req: AskRequest) -> AskResponse:
         redaction = redact_pii(req.question)
-        res = answer_question(
-            redaction.redacted_text,
-            language=req.language,
-            retriever_fn=app.state.retriever_fn,
-            llm_fn=app.state.llm_fn,
-            verify_llm_fn=app.state.verify_llm_fn,
-        )
+        if not _llm_configured():
+            reason = check_scope(redaction.redacted_text)
+            if reason:
+                return AskResponse(
+                    question=redaction.redacted_text,
+                    answer_en=build_refusal_message(reason),
+                    answer_ta=(
+                        build_refusal_message_ta(reason) if req.language in ("ta", "both") else ""
+                    ),
+                    citations=[],
+                    confidence=0.0,
+                    answered=False,
+                    refused=True,
+                    blocked=False,
+                    refusal_reason=reason,
+                    sources=[],
+                    disclaimer=DISCLAIMER_EN,
+                    disclaimer_ta=DISCLAIMER_TA,
+                    mode="retrieval_only",
+                )
+            retrieved = (
+                app.state.retriever_fn(redaction.redacted_text)
+                if app.state.retriever_fn is not None
+                else _default_retrieve(redaction.redacted_text)
+            )
+            notice_msg = (
+                "Running in statutory retrieval-only mode because LLM_API_KEY is not configured in .env. "
+                "Showing the top retrieved sections of Tamil Nadu Act 42 of 2017 below."
+            )
+            return AskResponse(
+                question=redaction.redacted_text,
+                answer_en=(
+                    "AI answer synthesis is paused because LLM_API_KEY is not configured in .env. "
+                    "Review the retrieved sections of Tamil Nadu Act 42 of 2017 below, or add LLM_API_KEY in .env."
+                ),
+                answer_ta=(
+                    ".env கோப்பில் LLM_API_KEY இல்லாததால் AI பதில் உருவாக்கம் இடைநிறுத்தப்பட்டுள்ளது. "
+                    "கீழே உள்ள தமிழ்நாடு சட்டம் 42 / 2017 பிரிவுகளைப் பார்க்கவும்."
+                    if req.language in ("ta", "both")
+                    else ""
+                ),
+                citations=[],
+                confidence=0.0,
+                answered=False,
+                refused=False,
+                blocked=False,
+                refusal_reason="",
+                sources=retrieved,
+                disclaimer=DISCLAIMER_EN,
+                disclaimer_ta=DISCLAIMER_TA,
+                mode="retrieval_only",
+                notice=notice_msg,
+            )
+
+        try:
+            res = answer_question(
+                redaction.redacted_text,
+                language=req.language,
+                retriever_fn=app.state.retriever_fn,
+                llm_fn=app.state.llm_fn,
+                verify_llm_fn=app.state.verify_llm_fn,
+            )
+        except (RuntimeError, httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         return AskResponse(**res)
 
     @app.post("/draft-notice", response_model=DraftNoticeResponse)

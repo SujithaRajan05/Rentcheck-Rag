@@ -88,7 +88,9 @@ export default function App() {
                       />
                       {health.status === "ok"
                         ? health.index_ready
-                          ? "API & Law Index Ready"
+                          ? health.llm_configured === false
+                            ? "Law Index Ready · Retrieval Mode"
+                            : "API & Law Index Ready"
                           : "API Connected (Index missing)"
                         : "API Disconnected"}
                     </span>

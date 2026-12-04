@@ -25,7 +25,7 @@ from app.retrieval.hybrid import (
     resolve_rerank_top_n,
     search,
 )
-from app.retrieval.rerank import release_reranker, rerank
+from app.retrieval.rerank import release_reranker, rerank, rerank_batch
 
 
 _EXPLAIN_PROMPT_PATH = PROJECT_ROOT / "app" / "prompts" / "explain.txt"
@@ -200,12 +200,11 @@ def _default_retrieve_batch(
     if not queries:
         return []
     top_n = resolve_rerank_top_n()
+    if len(queries) > 1:
+        top_n = min(top_n, int(os.getenv("BATCH_RERANK_TOP_N", "8")))
     candidates_list = [search(q, top_k=top_n) for q in queries]
     release_embedder()
-    reranked_list = [
-        rerank(q, cands, top_k=top_k_final)
-        for q, cands in zip(queries, candidates_list)
-    ]
+    reranked_list = rerank_batch(queries, candidates_list, top_k=top_k_final)
     release_reranker()
     return reranked_list
 

@@ -112,6 +112,13 @@ export default function AskPanel({ language, onDisclaimerUpdate }) {
 
       {result && (
         <section className="space-y-5 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm" data-testid="ask-result">
+          {result.mode === "retrieval_only" && result.notice && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-950">
+              <span className="font-bold">Statutory Retrieval-Only Mode: </span>
+              {result.notice}
+            </div>
+          )}
+
           <div className="border-b border-slate-100 pb-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Question</p>
             <p className="mt-1 text-base font-semibold text-slate-900">{result.question}</p>

@@ -74,6 +74,8 @@ class AnalyzeResponse(BaseModel):
     clauses: list[ClauseResult]
     disclaimer: str
     disclaimer_ta: str
+    mode: str = "full"
+    notice: str = ""
 
 
 class AskRequest(BaseModel):
@@ -94,6 +96,8 @@ class AskResponse(BaseModel):
     sources: list[SourceReference] = Field(default_factory=list)
     disclaimer: str
     disclaimer_ta: str
+    mode: str = "full"
+    notice: str = ""
 
 
 class DraftNoticeRequest(BaseModel):
@@ -118,4 +122,5 @@ class HealthResponse(BaseModel):
     status: str
     version: str
     index_ready: bool
+    llm_configured: bool = False
     disclaimer: str
