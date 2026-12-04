@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { draftNotice } from "../api";
 import { NOTICE_TEMPLATES, UI_STRINGS, pickUiLang } from "../i18n";
+import { DocumentTextIcon, ScaleIcon } from "./Icons";
 
 export default function NoticePanel({ language, onDisclaimerUpdate }) {
   const t = UI_STRINGS[pickUiLang(language)];
@@ -40,7 +41,13 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
 
   async function handleCopy() {
     if (!draftResult) return;
-    const text = [draftResult.subject, "", draftResult.draft_en, draftResult.draft_ta]
+    const text = [
+      draftResult.subject,
+      draftResult.subject_ta,
+      "",
+      draftResult.draft_en,
+      draftResult.draft_ta,
+    ]
       .filter(Boolean)
       .join("\n\n");
     try {
@@ -54,13 +61,21 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-6">
-        <h2 className="text-base font-semibold text-slate-900">{t.noticeTitle}</h2>
-        <p className="mt-1 text-sm text-slate-600">{t.noticeSubtitle}</p>
-
-        <form onSubmit={handleGenerate} className="mt-4 space-y-4">
+      {/* Left: Template Picker & Fact Inputs */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm lg:col-span-6">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
+            <ScaleIcon className="h-5 w-5" />
+          </div>
           <div>
-            <label htmlFor="notice-template-select" className="block text-xs font-medium text-slate-700">
+            <h2 className="text-lg font-bold text-slate-900">{t.noticeTitle}</h2>
+            <p className="mt-0.5 text-sm text-slate-600">{t.noticeSubtitle}</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleGenerate} className="mt-5 space-y-5">
+          <div>
+            <label htmlFor="notice-template-select" className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Notice Template
             </label>
             <select
@@ -70,7 +85,7 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
                 setTemplateType(e.target.value);
                 setDraftResult(null);
               }}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200"
             >
               {templateKeys.map((key) => {
                 const item = NOTICE_TEMPLATES[key];
@@ -83,10 +98,17 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
             </select>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             {activeTemplate.fields.map((field) => (
-              <div key={field.key} className={field.key.includes("details") || field.key === "notes" || field.key === "premises_address" ? "sm:col-span-2" : ""}>
-                <label htmlFor={`fact-${field.key}`} className="block text-xs font-medium text-slate-700">
+              <div
+                key={field.key}
+                className={
+                  field.key.includes("details") || field.key === "notes" || field.key === "premises_address"
+                    ? "sm:col-span-2"
+                    : ""
+                }
+              >
+                <label htmlFor={`fact-${field.key}`} className="block text-xs font-semibold text-slate-700">
                   {language === "ta" ? field.labelTa : field.labelEn}
                 </label>
                 <input
@@ -95,13 +117,13 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
                   value={facts[field.key] || ""}
                   placeholder={field.placeholder}
                   onChange={(e) => updateFact(field.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50/40 px-3.5 py-2 text-sm text-slate-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200"
                 />
               </div>
             ))}
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-slate-700">
+          <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-700">
             <input
               type="checkbox"
               checked={polish}
@@ -114,27 +136,35 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
           <button
             type="submit"
             disabled={loading}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
           >
-            {loading ? "Generating..." : t.generateNoticeBtn}
+            {loading ? "Generating draft..." : t.generateNoticeBtn}
           </button>
 
           {error && (
-            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
               {error}
             </div>
           )}
         </form>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-6">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">Draft Preview</h3>
+      {/* Right: Formal Notice Letterhead Preview */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm lg:col-span-6">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+          <div className="flex items-center gap-2">
+            <DocumentTextIcon className="h-4 w-4 text-indigo-600" />
+            <h3 className="text-sm font-bold text-slate-900">Draft Preview</h3>
+          </div>
           {draftResult && (
             <button
               type="button"
               onClick={handleCopy}
-              className="rounded-md border border-slate-300 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                copied
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
             >
               {copied ? t.copiedBtn : t.copyBtn}
             </button>
@@ -142,45 +172,53 @@ export default function NoticePanel({ language, onDisclaimerUpdate }) {
         </div>
 
         {!draftResult ? (
-          <p className="mt-4 text-sm text-slate-500">
-            Select a fixed template, enter your factual details, and click &ldquo;{t.generateNoticeBtn}&rdquo;.
-          </p>
+          <div className="mt-8 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">
+            <p className="text-sm text-slate-600">
+              Select a fixed statutory template, enter your factual details, and click &ldquo;{t.generateNoticeBtn}&rdquo;.
+            </p>
+            <p className="mt-1.5 text-xs text-slate-500">
+              Works immediately in both English and Tamil without requiring an LLM API key.
+            </p>
+          </div>
         ) : (
           <div className="mt-4 space-y-4" data-testid="notice-preview">
-            <div>
-              <p className="text-xs font-semibold text-slate-500">Subject</p>
-              <p className="text-sm font-medium text-slate-900">{draftResult.subject}</p>
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">Subject</p>
+              <p className="mt-0.5 text-sm font-bold text-slate-900">{draftResult.subject}</p>
               {draftResult.subject_ta && (
-                <p className="mt-0.5 text-sm font-medium text-slate-700">{draftResult.subject_ta}</p>
+                <p className="mt-1 text-sm font-semibold text-teal-900">{draftResult.subject_ta}</p>
               )}
             </div>
 
             {language !== "ta" && (
-              <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-sans text-sm leading-relaxed text-slate-800">
+              <pre className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 font-sans text-sm leading-relaxed text-slate-800">
                 {draftResult.draft_en}
               </pre>
             )}
 
             {draftResult.draft_ta && (
               <div>
-                <p className="text-xs font-semibold text-slate-500">தமிழ் வரைவு</p>
-                <pre className="mt-1 whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-sans text-sm leading-relaxed text-slate-800">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-teal-800">தமிழ் வரைவு</p>
+                <pre className="whitespace-pre-wrap rounded-xl border border-teal-200 bg-teal-50/30 p-4 font-sans text-sm leading-relaxed text-slate-800">
                   {draftResult.draft_ta}
                 </pre>
               </div>
             )}
 
             {language === "ta" && !draftResult.draft_ta && draftResult.draft_en && (
-              <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-sans text-sm leading-relaxed text-slate-800">
+              <pre className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 font-sans text-sm leading-relaxed text-slate-800">
                 {draftResult.draft_en}
               </pre>
             )}
 
             {draftResult.citations && draftResult.citations.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-slate-600">
                 <span className="font-semibold">Statutory references:</span>
                 {draftResult.citations.map((cid) => (
-                  <code key={cid} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-800">
+                  <code
+                    key={cid}
+                    className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-800"
+                  >
                     {cid}
                   </code>
                 ))}
