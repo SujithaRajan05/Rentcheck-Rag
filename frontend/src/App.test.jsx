@@ -219,9 +219,10 @@ describe("RentCheck Frontend", () => {
     expect(screen.getByTestId("disclaimer-footer")).toHaveTextContent(/பொறுப்புத் துறப்பு/);
     expect(screen.getByTestId("clause-detail-panel")).toHaveTextContent("பிரிவு 11-ன் மூன்று மாத வரம்பை விட அதிகம்.");
 
-    // Switch to Ask tab -> verify disclaimer stays visible & Q&A works
+    // Switch to Ask tab -> verify disclaimer stays visible, trap chip removed, & Q&A works
     fireEvent.click(screen.getByRole("button", { name: /சட்டக் கேள்விகள்/i }));
     expect(screen.getByTestId("disclaimer-footer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Rent Court|வாடகை நீதிமன்றம்/i })).not.toBeInTheDocument();
     const askInput = screen.getByRole("textbox");
     fireEvent.change(askInput, { target: { value: "Can a landlord cut water supply?" } });
     fireEvent.click(screen.getByRole("button", { name: /கேள்வி கேளுங்கள்/i }));

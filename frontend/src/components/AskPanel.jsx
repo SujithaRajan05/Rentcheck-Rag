@@ -8,13 +8,11 @@ const SAMPLE_QUESTIONS_EN = [
   "Is a written tenancy agreement mandatory under the 2017 Act?",
   "Can a landlord withhold water or electricity when rent is delayed?",
   "How are security deposits and repairs handled under the Act?",
-  "How do I file an appeal in the Rent Court?",
 ];
 
 const SAMPLE_QUESTIONS_TA = [
   "தண்ணீர் அல்லது மின்சாரம் போன்ற அத்தியாவசிய சேவையை நிறுத்தலாமா?",
   "பாதுகாப்பு வைப்புத் தொகை வரம்பு என்ன?",
-  "வாடகை நீதிமன்றத்தில் மேல்முறையீடு செய்வது எப்படி?",
 ];
 
 export default function AskPanel({ language, onDisclaimerUpdate }) {
@@ -130,15 +128,17 @@ export default function AskPanel({ language, onDisclaimerUpdate }) {
           </div>
 
           {(result.refused || result.blocked) && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-sm text-amber-950">
               <div className="flex items-start gap-2.5">
-                <InfoAlertIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-                <div className="space-y-1.5">
-                  <p className="font-bold">Out of Scope / Refused Safely</p>
-                  <p>{result.answer_en || result.refusal_reason}</p>
-                  {result.answer_ta && (language === "ta" || language === "both") && (
-                    <p className="text-amber-900">{result.answer_ta}</p>
-                  )}
+                <InfoAlertIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div className="space-y-1">
+                  <p className="font-semibold">Outside V1 Scope</p>
+                  <p className="text-xs leading-relaxed text-amber-900">
+                    {result.refusal_reason || result.answer_en}
+                  </p>
+                  <p className="text-xs font-medium text-amber-800">
+                    Next step: Consult a qualified lawyer or Legal Aid (15100 / 1800-4252-441).
+                  </p>
                 </div>
               </div>
             </div>
@@ -165,7 +165,9 @@ export default function AskPanel({ language, onDisclaimerUpdate }) {
             </div>
           )}
 
-          <SourceList sources={result.sources} citations={result.citations} language={language} />
+          {!(result.refused || result.blocked) && (
+            <SourceList sources={result.sources} citations={result.citations} language={language} />
+          )}
         </section>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
