@@ -9,6 +9,7 @@ from typing import Any, Callable
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.analysis.clauses import split_clauses
 from app.analysis.explain import answer_question, explain_clauses_batch
@@ -206,6 +207,10 @@ def create_app(
             llm_fn=app.state.llm_fn,
         )
         return DraftNoticeResponse(**res)
+
+    dist_dir = PROJECT_ROOT / "frontend" / "dist"
+    if dist_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(dist_dir), html=True), name="frontend")
 
     return app
 
