@@ -180,8 +180,8 @@ describe("RentCheck Frontend", () => {
       expect(screen.getByText(/API & Law Index Ready/i)).toBeInTheDocument();
     });
 
-    // Disclaimers present on landing view
-    expect(screen.getByTestId("disclaimer-banner")).toHaveTextContent(/not legal advice/i);
+    // Single clean disclaimer visible on landing view (no duplicate top banner)
+    expect(screen.queryByTestId("disclaimer-banner")).not.toBeInTheDocument();
     expect(screen.getByTestId("disclaimer-footer")).toHaveTextContent(/not legal advice/i);
 
     // Upload file & trigger Extract & Review Privacy
@@ -216,12 +216,12 @@ describe("RentCheck Frontend", () => {
 
     // Switch language to தமிழ் and check disclaimer in Tamil appears
     fireEvent.click(screen.getByRole("button", { name: "தமிழ்" }));
-    expect(screen.getByTestId("disclaimer-banner")).toHaveTextContent(/பொறுப்புத் துறப்பு/);
+    expect(screen.getByTestId("disclaimer-footer")).toHaveTextContent(/பொறுப்புத் துறப்பு/);
     expect(screen.getByTestId("clause-detail-panel")).toHaveTextContent("பிரிவு 11-ன் மூன்று மாத வரம்பை விட அதிகம்.");
 
     // Switch to Ask tab -> verify disclaimer stays visible & Q&A works
     fireEvent.click(screen.getByRole("button", { name: /சட்டக் கேள்விகள்/i }));
-    expect(screen.getByTestId("disclaimer-banner")).toBeInTheDocument();
+    expect(screen.getByTestId("disclaimer-footer")).toBeInTheDocument();
     const askInput = screen.getByRole("textbox");
     fireEvent.change(askInput, { target: { value: "Can a landlord cut water supply?" } });
     fireEvent.click(screen.getByRole("button", { name: /கேள்வி கேளுங்கள்/i }));
@@ -232,7 +232,7 @@ describe("RentCheck Frontend", () => {
 
     // Switch to Draft Notice tab -> verify disclaimer stays visible & notice works
     fireEvent.click(screen.getByRole("button", { name: /அறிவிப்பு வரைவு/i }));
-    expect(screen.getByTestId("disclaimer-banner")).toBeInTheDocument();
+    expect(screen.getByTestId("disclaimer-footer")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /அறிவிப்பு வரைவை உருவாக்கு/i }));
 
     await waitFor(() => {

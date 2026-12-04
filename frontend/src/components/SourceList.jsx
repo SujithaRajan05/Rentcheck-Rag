@@ -1,5 +1,5 @@
 import { UI_STRINGS, pickUiLang } from "../i18n";
-import { ExternalLinkIcon, ScaleIcon } from "./Icons";
+import { BookOpenIcon, CheckCircleIcon, ExclamationCircleIcon, ExternalLinkIcon } from "./Icons";
 
 export default function SourceList({ sources = [], citations = [], language = "en" }) {
   const t = UI_STRINGS[pickUiLang(language)];
@@ -15,7 +15,7 @@ export default function SourceList({ sources = [], citations = [], language = "e
   return (
     <div className="space-y-3" data-testid="sources-panel">
       <div className="flex items-center gap-2">
-        <ScaleIcon className="h-4 w-4 text-indigo-600" />
+        <BookOpenIcon className="h-4 w-4 text-indigo-600" />
         <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700">{t.sourcesTitle}</h4>
       </div>
 
@@ -24,7 +24,7 @@ export default function SourceList({ sources = [], citations = [], language = "e
           {sources.map((src) => (
             <li
               key={src.id}
-              className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-xs text-slate-800 shadow-2xs"
+              className="rounded-xl border border-slate-200/90 bg-slate-50/90 p-4 text-xs text-slate-800 shadow-2xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -40,13 +40,18 @@ export default function SourceList({ sources = [], citations = [], language = "e
                     </span>
                   )}
                   <span
-                    className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                       src.human_verified
                         ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                         : "border-amber-200 bg-amber-50 text-amber-800"
                     }`}
                   >
-                    {src.human_verified ? t.verifiedBadge : t.unverifiedBadge}
+                    {src.human_verified ? (
+                      <CheckCircleIcon className="h-3 w-3" />
+                    ) : (
+                      <ExclamationCircleIcon className="h-3 w-3" />
+                    )}
+                    <span>{src.human_verified ? t.verifiedBadge : t.unverifiedBadge}</span>
                   </span>
                 </div>
 

@@ -4,12 +4,26 @@
   body {
     font-family: "Inter", "Noto Sans Tamil", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     line-height: 1.6;
-    background-color: #f6f7fb;
+    background-color: #f4f5f9;
     color: #0f172a;
   }
 }
 
-.legal-grid-bg {
-  background-image: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
-  background-size: 20px 20px;
+.page-canvas-bg {
+  background-color: #f4f5f9;
+  background-image:
+    linear-gradient(180deg, rgba(244, 245, 249, 0.72) 0%, rgba(244, 245, 249, 0.90) 100%),
+    url("/images/canvas-bg.jpg");
+  background-size: cover;
+  background-position: center top;
+  background-attachment: fixed;
+}
+
+.hero-banner-bg {
+  background-color: #0b1224;
+  background-image:
+    linear-gradient(125deg, rgba(11, 18, 36, 0.88) 0%, rgba(30, 27, 75, 0.78) 52%, rgba(15, 23, 42, 0.88) 100%),
+    url("/images/hero-bg.jpg");
+  background-size: cover;
+  background-position: center;
 }

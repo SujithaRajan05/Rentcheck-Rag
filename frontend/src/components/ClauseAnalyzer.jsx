@@ -2,7 +2,23 @@ import { useMemo, useState } from "react";
 import { analyzeAgreementFile, analyzeAgreementText, extractAgreementText } from "../api";
 import { CLAUSE_TYPE_LABELS, RISK_STYLES, UI_STRINGS, pickUiLang } from "../i18n";
 import SourceList from "./SourceList";
-import { DocumentTextIcon, LockClosedIcon, ShieldCheckIcon, SparklesIcon, UploadCloudIcon } from "./Icons";
+import {
+  AlertTriangleIcon,
+  BookOpenIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  DocumentTextIcon,
+  ExclamationCircleIcon,
+  InfoAlertIcon,
+  LockClosedIcon,
+  QuestionMarkIcon,
+  ScaleIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  SpinnerIcon,
+  UploadCloudIcon,
+  XMarkIcon,
+} from "./Icons";
 
 const SAMPLE_AGREEMENT = [
   "1. Monthly Rent: The Tenant (Arun, phone 9876543210) shall pay monthly rent of Rs. 16,000 on or before the 5th of every month (email: arun.sample@example.com).",
@@ -10,6 +26,13 @@ const SAMPLE_AGREEMENT = [
   "3. Lock-in & Notice: Neither party may vacate during a 12-month lock-in period, and two months prior written notice is required thereafter.",
   "4. Essential Services & Repairs: Landlord shall carry out structural repairs; water and electricity supply shall not be disconnected arbitrarily.",
 ].join("\n\n");
+
+function RiskStatusIcon({ risk, className = "h-3.5 w-3.5" }) {
+  if (risk === "green") return <CheckCircleIcon className={className} />;
+  if (risk === "yellow") return <AlertTriangleIcon className={className} />;
+  if (risk === "red") return <ExclamationCircleIcon className={className} />;
+  return <QuestionMarkIcon className={className} />;
+}
 
 export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
   const t = UI_STRINGS[pickUiLang(language)];
@@ -21,7 +44,7 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
   const [analysis, setAnalysis] = useState(null);
   const [selectedClauseIdx, setSelectedClauseIdx] = useState(0);
   const [riskFilter, setRiskFilter] = useState("all");
-  const [loadingMode, setLoadingMode] = useState(""); // "" | "extract" | "analyze"
+  const [loadingMode, setLoadingMode] = useState("");
   const [error, setError] = useState("");
 
   const clauses = analysis?.clauses || [];
@@ -134,8 +157,8 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
 
   return (
     <div className="space-y-6">
-      {/* Workflow Stepper */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+      {/* Workflow Stepper with Crisp SVG Icons */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[
           { step: 1, title: language === "ta" ? "1. பதிவேற்றுக" : "1. Upload or Paste" },
           { step: 2, title: language === "ta" ? "2. தனியுரிமை சரிபார்ப்பு" : "2. Privacy Review" },
@@ -146,16 +169,16 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
           return (
             <div
               key={item.step}
-              className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition ${
+              className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-xs font-semibold backdrop-blur-xs transition ${
                 current
-                  ? "border-indigo-300 bg-indigo-50 text-indigo-900 shadow-2xs"
+                  ? "border-indigo-300 bg-white/95 text-indigo-950 shadow-sm ring-1 ring-indigo-100"
                   : done
-                  ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
-                  : "border-slate-200 bg-white text-slate-500"
+                  ? "border-emerald-200 bg-emerald-50/90 text-emerald-900"
+                  : "border-slate-200/80 bg-white/75 text-slate-500"
               }`}
             >
               <span
-                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
                   current
                     ? "bg-indigo-600 text-white"
                     : done
@@ -163,7 +186,7 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
                     : "bg-slate-200 text-slate-600"
                 }`}
               >
-                {done ? "✓" : item.step}
+                {done ? <CheckIcon className="h-3.5 w-3.5" /> : item.step}
               </span>
               <span>{item.title}</span>
             </div>
@@ -171,216 +194,315 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
         })}
       </div>
 
-      {/* Upload & Privacy Review Card */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
+      {/* Upload & Privacy Review Split Card */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white/95 p-6 shadow-sm backdrop-blur-xs">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">{t.uploadTitle}</h2>
-            <p className="mt-1 text-sm text-slate-600">{t.uploadHint}</p>
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-indigo-700 text-white shadow-xs">
+              <DocumentTextIcon className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">{t.uploadTitle}</h2>
+              <p className="mt-0.5 text-sm text-slate-600">{t.uploadHint}</p>
+            </div>
           </div>
+
           <button
             type="button"
             onClick={handleLoadSample}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
           >
             <SparklesIcon className="h-4 w-4" />
             <span>Load Sample Agreement</span>
           </button>
         </div>
 
-        {/* Drag & Drop Zone */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          className={`mt-5 rounded-2xl border-2 border-dashed p-6 text-center transition ${
-            isDragging
-              ? "border-indigo-500 bg-indigo-50/70"
-              : "border-slate-300 bg-slate-50/70 hover:border-indigo-300 hover:bg-slate-50"
-          }`}
-        >
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-700">
-            <UploadCloudIcon className="h-6 w-6" />
-          </div>
-          <p className="mt-3 text-sm font-semibold text-slate-800">
-            Drag &amp; drop a PDF or TXT rent agreement here, or browse files
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Max 10 MB · Processed in memory only · Image OCR (.png/.jpg) requires Tesseract on server
-          </p>
-
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-100">
-              <DocumentTextIcon className="h-4 w-4 text-indigo-600" />
-              <span>{t.chooseFile}</span>
-              <input
-                type="file"
-                accept=".pdf,.txt,.png,.jpg,.jpeg"
-                data-testid="agreement-file-input"
-                className="sr-only"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] || null;
-                  setSelectedFile(f);
-                  setError("");
-                }}
-              />
-            </label>
-
-            {selectedFile && (
-              <div className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-900">
-                <span>{selectedFile.name}</span>
-                <button
-                  type="button"
-                  aria-label="Clear file"
-                  onClick={() => setSelectedFile(null)}
-                  className="rounded-md px-1 text-indigo-600 hover:bg-indigo-100 hover:text-indigo-950"
-                >
-                  ×
-                </button>
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Drag & Drop + Editorial Visual Card */}
+          <div className="space-y-4 lg:col-span-5">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              className={`rounded-2xl border-2 border-dashed p-5 text-center transition ${
+                isDragging
+                  ? "border-indigo-500 bg-indigo-50/80"
+                  : "border-slate-300 bg-slate-50/80 hover:border-indigo-300 hover:bg-slate-50"
+              }`}
+            >
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-700">
+                <UploadCloudIcon className="h-6 w-6" />
               </div>
-            )}
+              <p className="mt-3 text-sm font-semibold text-slate-800">
+                Drag &amp; drop a PDF or TXT agreement
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Max 10 MB · Processed in memory only
+              </p>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-100">
+                  <DocumentTextIcon className="h-4 w-4 text-indigo-600" />
+                  <span>{t.chooseFile}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,.txt,.png,.jpg,.jpeg"
+                    data-testid="agreement-file-input"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setSelectedFile(f);
+                      setError("");
+                    }}
+                  />
+                </label>
+
+                {selectedFile && (
+                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-900">
+                    <span>{selectedFile.name}</span>
+                    <button
+                      type="button"
+                      aria-label="Clear file"
+                      onClick={() => setSelectedFile(null)}
+                      className="rounded-md p-0.5 text-indigo-600 hover:bg-indigo-100 hover:text-indigo-950"
+                    >
+                      <XMarkIcon className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {selectedFile && (
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-200/80 pt-4">
+                  <button
+                    type="button"
+                    disabled={Boolean(loadingMode)}
+                    onClick={handleExtractForReview}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-600 bg-white px-3.5 py-2 text-xs font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {loadingMode === "extract" ? (
+                      <SpinnerIcon className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <LockClosedIcon className="h-3.5 w-3.5" />
+                    )}
+                    <span>{loadingMode === "extract" ? "Extracting..." : t.extractReviewBtn}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={Boolean(loadingMode)}
+                    onClick={handleAnalyzeDirectFile}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {loadingMode === "analyze" && !draftText.trim() && (
+                      <SpinnerIcon className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    <span>
+                      {loadingMode === "analyze" && !draftText.trim()
+                        ? "Analyzing..."
+                        : t.analyzeDirectBtn}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Illustrated Security & Law Card */}
+            <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-50/70">
+              <img
+                src="/images/agreement-card.jpg"
+                alt="Residential tenancy agreement review illustration"
+                className="h-36 w-full object-cover"
+              />
+              <div className="grid grid-cols-3 divide-x divide-slate-200 bg-white px-2 py-3 text-center">
+                <div className="px-1">
+                  <ShieldCheckIcon className="mx-auto h-4 w-4 text-emerald-600" />
+                  <p className="mt-1 text-[11px] font-semibold text-slate-800">PII Redacted</p>
+                </div>
+                <div className="px-1">
+                  <ScaleIcon className="mx-auto h-4 w-4 text-indigo-600" />
+                  <p className="mt-1 text-[11px] font-semibold text-slate-800">Act 42 of 2017</p>
+                </div>
+                <div className="px-1">
+                  <BookOpenIcon className="mx-auto h-4 w-4 text-teal-600" />
+                  <p className="mt-1 text-[11px] font-semibold text-slate-800">Verified IDs</p>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {selectedFile && (
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-3 border-t border-slate-200/80 pt-4">
-              <button
-                type="button"
-                disabled={Boolean(loadingMode)}
-                onClick={handleExtractForReview}
-                className="inline-flex items-center gap-2 rounded-xl border border-indigo-600 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <LockClosedIcon className="h-4 w-4" />
-                <span>{loadingMode === "extract" ? "Extracting..." : t.extractReviewBtn}</span>
-              </button>
+          {/* Privacy Review Textarea */}
+          <form onSubmit={handleAnalyzeReviewedText} className="flex flex-col justify-between space-y-3 lg:col-span-7">
+            <div className="space-y-3">
+              {redactionCounts && (
+                <div
+                  data-testid="redaction-summary"
+                  className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-950"
+                >
+                  <ShieldCheckIcon className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span className="font-semibold">{t.redactionSummary}:</span>
+                  <span className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 font-medium">
+                    Phones: {redactionCounts.phone ?? 0}
+                  </span>
+                  <span className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 font-medium">
+                    Emails: {redactionCounts.email ?? 0}
+                  </span>
+                  <span className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 font-medium">
+                    12-digit IDs: {redactionCounts.id_12 ?? 0}
+                  </span>
+                </div>
+              )}
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="reviewed-agreement-text"
+                  className="block text-xs font-semibold uppercase tracking-wide text-slate-600"
+                >
+                  {t.orPasteLabel}
+                </label>
+                {draftText.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftText("");
+                      setRedactionCounts(null);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+                  >
+                    <XMarkIcon className="h-3.5 w-3.5" />
+                    <span>Clear text</span>
+                  </button>
+                )}
+              </div>
+
+              <textarea
+                id="reviewed-agreement-text"
+                rows={11}
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+                placeholder={"1. The Tenant shall pay monthly rent of Rs. 15,000...\n2. Security deposit of Rs. 45,000..."}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-4 text-sm leading-relaxed text-slate-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <p className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                <LockClosedIcon className="h-3.5 w-3.5 text-slate-400" />
+                <span>Remove names &amp; street addresses manually before running analysis.</span>
+              </p>
               <button
-                type="button"
-                disabled={Boolean(loadingMode)}
-                onClick={handleAnalyzeDirectFile}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                type="submit"
+                disabled={!draftText.trim() || Boolean(loadingMode)}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-indigo-700 hover:to-indigo-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <span>{loadingMode === "analyze" && !draftText.trim() ? "Analyzing..." : t.analyzeDirectBtn}</span>
+                {loadingMode === "analyze" && draftText.trim() && (
+                  <SpinnerIcon className="h-4 w-4 animate-spin" />
+                )}
+                <span>
+                  {loadingMode === "analyze" && draftText.trim()
+                    ? "Analyzing clauses..."
+                    : t.analyzeReviewedBtn}
+                </span>
               </button>
             </div>
-          )}
+          </form>
         </div>
 
-        {redactionCounts && (
-          <div
-            data-testid="redaction-summary"
-            className="mt-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-950"
-          >
-            <ShieldCheckIcon className="h-4 w-4 text-emerald-600 shrink-0" />
-            <span className="font-semibold">{t.redactionSummary}:</span>
-            <span className="rounded-full bg-white px-2.5 py-0.5 font-medium border border-emerald-200">
-              Phones: {redactionCounts.phone ?? 0}
-            </span>
-            <span className="rounded-full bg-white px-2.5 py-0.5 font-medium border border-emerald-200">
-              Emails: {redactionCounts.email ?? 0}
-            </span>
-            <span className="rounded-full bg-white px-2.5 py-0.5 font-medium border border-emerald-200">
-              12-digit IDs: {redactionCounts.id_12 ?? 0}
-            </span>
-          </div>
-        )}
-
-        {/* Text Review & Paste Form */}
-        <form onSubmit={handleAnalyzeReviewedText} className="mt-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="reviewed-agreement-text" className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
-              {t.orPasteLabel}
-            </label>
-            {draftText.trim() && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftText("");
-                  setRedactionCounts(null);
-                }}
-                className="text-xs font-medium text-slate-500 hover:text-slate-800"
-              >
-                Clear text
-              </button>
-            )}
-          </div>
-          <textarea
-            id="reviewed-agreement-text"
-            rows={6}
-            value={draftText}
-            onChange={(e) => setDraftText(e.target.value)}
-            placeholder={"1. The Tenant shall pay monthly rent of Rs. 15,000...\n2. Security deposit of Rs. 45,000..."}
-            className="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3.5 text-sm text-slate-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-slate-500">
-              Tip: Replace landlord/tenant names and street addresses before running AI analysis.
-            </p>
-            <button
-              type="submit"
-              disabled={!draftText.trim() || Boolean(loadingMode)}
-              className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {loadingMode === "analyze" && draftText.trim() ? "Analyzing clauses..." : t.analyzeReviewedBtn}
-            </button>
-          </div>
-        </form>
-
         {error && (
-          <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-            <p className="font-semibold">{error}</p>
-            {error.toLowerCase().includes("ocr") && (
-              <p className="mt-1 text-xs text-rose-800">
-                Hint: Upload a selectable PDF or `.txt` file, or paste your agreement clauses directly into the box above.
-              </p>
-            )}
+          <div role="alert" className="mt-5 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+            <ExclamationCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <div>
+              <p className="font-semibold">{error}</p>
+              {error.toLowerCase().includes("ocr") && (
+                <p className="mt-1 text-xs text-rose-800">
+                  Tip: Upload a selectable PDF or `.txt` file, or paste your agreement text in the editor on the right.
+                </p>
+              )}
+            </div>
           </div>
         )}
       </section>
 
-      {/* Results Split View */}
+      {/* Results Dashboard or Highlight Cards */}
       {!analysis ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white/80 p-10 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
-            <DocumentTextIcon className="h-6 w-6" />
-          </div>
-          <p className="mt-3 text-sm font-medium text-slate-700">{t.emptyAnalysisHint}</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Each clause receives a green / yellow / red indicator grounded in Tamil Nadu Act 42 of 2017 sections.
-          </p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {[
+            {
+              icon: ExclamationCircleIcon,
+              tint: "bg-rose-50 text-rose-600",
+              title: "Colour-Coded Risk Flags",
+              desc: "Clauses are organized with green, yellow, and red risk indicators backed by retrieved statutory text.",
+            },
+            {
+              icon: ScaleIcon,
+              tint: "bg-indigo-50 text-indigo-600",
+              title: "No Invented Citations",
+              desc: "Every section ID is verified in code against TN Act 42 of 2017 and 2018–2022 amendments.",
+            },
+            {
+              icon: ShieldCheckIcon,
+              tint: "bg-emerald-50 text-emerald-600",
+              title: "Privacy First Workflow",
+              desc: "Uploads stay strictly in memory; phone numbers, emails, and 12-digit IDs are redacted automatically.",
+            },
+          ].map((card) => {
+            const Icon = card.icon;
+            return (
+              <div
+                key={card.title}
+                className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-2xs backdrop-blur-xs"
+              >
+                <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${card.tint}`}>
+                  <Icon className="h-5 w-5" />
+                </div>
+                <h3 className="mt-3 text-sm font-bold text-slate-900">{card.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{card.desc}</p>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="space-y-4" data-testid="analysis-results">
           {analysis.mode === "retrieval_only" && analysis.notice && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs text-indigo-950">
-              <span className="font-bold">Statutory Retrieval-Only Mode: </span>
-              {analysis.notice}
+            <div className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/95 px-4 py-3 text-xs text-indigo-950 shadow-2xs">
+              <InfoAlertIcon className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+              <div>
+                <span className="font-bold">Statutory Retrieval-Only Mode: </span>
+                {analysis.notice}
+              </div>
             </div>
           )}
 
           {/* Risk Summary Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {[
-              { id: "all", label: t.allFilter, count: riskCounts.all, card: "border-slate-200 bg-white text-slate-900" },
-              { id: "red", label: "High Concern", count: riskCounts.red, card: "border-rose-200 bg-rose-50/70 text-rose-900" },
-              { id: "yellow", label: "Review", count: riskCounts.yellow, card: "border-amber-200 bg-amber-50/70 text-amber-950" },
-              { id: "green", label: "Aligned", count: riskCounts.green, card: "border-emerald-200 bg-emerald-50/70 text-emerald-900" },
-              { id: "unknown", label: "Unverified / Refused", count: riskCounts.unknown, card: "border-slate-200 bg-slate-100/80 text-slate-800" },
-            ].map((stat) => (
-              <button
-                key={stat.id}
-                type="button"
-                onClick={() => setRiskFilter(stat.id)}
-                className={`rounded-2xl border p-3.5 text-left transition ${stat.card} ${
-                  riskFilter === stat.id ? "ring-2 ring-indigo-500 shadow-xs" : "hover:shadow-2xs"
-                }`}
-              >
-                <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{stat.label}</p>
-                <p className="mt-1 text-2xl font-bold">{stat.count}</p>
-              </button>
-            ))}
+              { id: "all", label: t.allFilter, count: riskCounts.all, card: "border-slate-200 bg-white/95 text-slate-900", icon: DocumentTextIcon },
+              { id: "red", label: "High Concern", count: riskCounts.red, card: "border-rose-200 bg-rose-50/90 text-rose-900", icon: ExclamationCircleIcon },
+              { id: "yellow", label: "Review", count: riskCounts.yellow, card: "border-amber-200 bg-amber-50/90 text-amber-950", icon: AlertTriangleIcon },
+              { id: "green", label: "Aligned", count: riskCounts.green, card: "border-emerald-200 bg-emerald-50/90 text-emerald-900", icon: CheckCircleIcon },
+              { id: "unknown", label: "Needs Check", count: riskCounts.unknown, card: "border-slate-200 bg-slate-100/90 text-slate-800", icon: QuestionMarkIcon },
+            ].map((stat) => {
+              const Icon = stat.icon;
+              return (
+                <button
+                  key={stat.id}
+                  type="button"
+                  onClick={() => setRiskFilter(stat.id)}
+                  className={`rounded-2xl border p-3.5 text-left transition ${stat.card} ${
+                    riskFilter === stat.id ? "ring-2 ring-indigo-500 shadow-sm" : "hover:shadow-xs"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{stat.label}</p>
+                    <Icon className="h-4 w-4 opacity-70" />
+                  </div>
+                  <p className="mt-1 text-2xl font-bold">{stat.count}</p>
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -402,7 +524,7 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
                       type="button"
                       data-testid={`clause-item-${index}`}
                       onClick={() => setSelectedClauseIdx(index)}
-                      className={`w-full rounded-2xl border border-l-4 bg-white p-4 text-left shadow-2xs transition ${
+                      className={`w-full rounded-2xl border border-l-4 bg-white/95 p-4 text-left shadow-2xs transition ${
                         style.border
                       } ${
                         isSelected
@@ -419,21 +541,21 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
                         </span>
                         <span
                           data-testid={`risk-badge-${clause.risk}`}
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${style.badge}`}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${style.badge}`}
                         >
-                          <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
-                          {formatRiskLabel(clause.risk)}
+                          <RiskStatusIcon risk={clause.risk} className="h-3 w-3" />
+                          <span>{formatRiskLabel(clause.risk)}</span>
                         </span>
                       </div>
                       <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-600">{clause.clause_text}</p>
-                      {clause.citations && clause.citations.length > 0 && (
+                      {clause.sources && clause.sources.length > 0 && (
                         <div className="mt-2.5 flex flex-wrap gap-1">
-                          {clause.citations.map((cid) => (
+                          {clause.sources.slice(0, 3).map((src) => (
                             <code
-                              key={cid}
-                              className="rounded-md bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 border border-indigo-100"
+                              key={src.id}
+                              className="rounded-md border border-indigo-100 bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700"
                             >
-                              {cid}
+                              {src.id}
                             </code>
                           ))}
                         </div>
@@ -445,8 +567,8 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
             </section>
 
             {/* Right: Clause Detail + Cited Sources */}
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm lg:col-span-7">
-              <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">{t.detailTitle}</h3>
+            <section className="rounded-2xl border border-slate-200/90 bg-white/95 p-6 shadow-sm lg:col-span-7">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{t.detailTitle}</h3>
               {!activeClause ? (
                 <p className="mt-4 text-sm text-slate-500">{t.selectClausePrompt}</p>
               ) : (
@@ -461,18 +583,17 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
                           (RISK_STYLES[activeClause.risk] || RISK_STYLES.unknown).badge
                         }`}
                       >
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            (RISK_STYLES[activeClause.risk] || RISK_STYLES.unknown).dot
-                          }`}
-                        />
-                        {formatRiskLabel(activeClause.risk)}
+                        <RiskStatusIcon risk={activeClause.risk} className="h-3.5 w-3.5" />
+                        <span>{formatRiskLabel(activeClause.risk)}</span>
                       </span>
                     </div>
 
                     {typeof activeClause.confidence === "number" && activeClause.confidence > 0 && (
                       <div className="text-xs text-slate-500">
-                        Confidence: <span className="font-semibold text-slate-800">{Math.round(activeClause.confidence * 100)}%</span>
+                        Confidence:{" "}
+                        <span className="font-semibold text-slate-800">
+                          {Math.round(activeClause.confidence * 100)}%
+                        </span>
                       </div>
                     )}
                   </div>
@@ -485,9 +606,12 @@ export default function ClauseAnalyzer({ language, onDisclaimerUpdate }) {
                   </div>
 
                   {(activeClause.refused || activeClause.blocked) && activeClause.refusal_reason && (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-                      <p className="font-semibold">Safe Verification Notice</p>
-                      <p className="mt-1">{activeClause.refusal_reason}</p>
+                    <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                      <InfoAlertIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                      <div>
+                        <p className="font-semibold">Safe Verification Notice</p>
+                        <p className="mt-1">{activeClause.refusal_reason}</p>
+                      </div>
                     </div>
                   )}
 

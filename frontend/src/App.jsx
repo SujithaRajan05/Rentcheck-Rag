@@ -8,7 +8,8 @@ import NoticePanel from "./components/NoticePanel";
 import {
   ChatBubbleIcon,
   DocumentTextIcon,
-  LockClosedIcon,
+  GlobeIcon,
+  PhoneIcon,
   ScaleIcon,
   ShieldCheckIcon,
 } from "./components/Icons";
@@ -56,79 +57,75 @@ export default function App() {
     { id: "notice", label: t.tabNotice, icon: ScaleIcon },
   ];
 
+  const statusText =
+    health?.status === "ok"
+      ? health.index_ready
+        ? health.llm_configured === false
+          ? "Retrieval Mode"
+          : "API & Law Index Ready"
+        : "Index Missing"
+      : health
+      ? "Offline"
+      : null;
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#f6f7fb] text-slate-900 legal-grid-bg">
-      {/* Dark Legal-Tech Hero Header */}
-      <header className="bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white shadow-md">
-        <div className="mx-auto max-w-7xl px-4 pt-5 pb-7 sm:px-6 lg:px-8">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="flex items-start gap-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-teal-400 text-white shadow-lg shadow-indigo-950/50">
+    <div className="min-h-screen flex flex-col page-canvas-bg text-slate-900">
+      {/* Architectural Twilight Hero Header */}
+      <header className="hero-banner-bg text-white shadow-lg">
+        <div className="mx-auto max-w-7xl px-4 pt-6 pb-10 sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-gradient-to-br from-indigo-500/90 to-teal-400/90 text-white shadow-lg backdrop-blur-xs">
                 <ScaleIcon className="h-6 w-6" />
               </div>
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-2xl font-bold tracking-tight text-white">RentCheck</h1>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
-                    <LockClosedIcon className="h-3 w-3" />
-                    {t.privacyBadge}
-                  </span>
-                  {health && (
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                        health.status === "ok"
-                          ? "border-indigo-300/30 bg-indigo-400/20 text-indigo-100"
-                          : "border-rose-300/30 bg-rose-500/20 text-rose-100"
-                      }`}
-                    >
+                <div className="flex items-center gap-3">
+                  <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">RentCheck</h1>
+                  {statusText && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-100 backdrop-blur-xs">
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          health.status === "ok" ? "bg-emerald-400" : "bg-rose-400"
+                          health?.status === "ok" ? "bg-emerald-400" : "bg-rose-400"
                         }`}
                       />
-                      {health.status === "ok"
-                        ? health.index_ready
-                          ? health.llm_configured === false
-                            ? "Law Index Ready · Retrieval Mode"
-                            : "API & Law Index Ready"
-                          : "API Connected (Index missing)"
-                        : "API Disconnected"}
+                      <span>{statusText}</span>
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-sm text-indigo-100/85">{t.tagline}</p>
+                <p className="mt-1 text-sm text-indigo-100/90">{t.tagline}</p>
               </div>
             </div>
 
-            {/* Bilingual Toggle */}
-            <div
-              className="inline-flex self-start rounded-xl border border-white/15 bg-white/10 p-1 backdrop-blur-xs md:self-auto"
-              role="group"
-              aria-label="Language switch"
-            >
-              {LANGUAGES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setLanguage(item.id)}
-                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                    language === item.id
-                      ? "bg-white text-slate-950 shadow-xs"
-                      : "text-indigo-100 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+            {/* Glassmorphic Language Switch */}
+            <div className="flex items-center gap-2 self-start rounded-xl border border-white/15 bg-white/10 p-1 backdrop-blur-md md:self-auto">
+              <span className="pl-2 text-indigo-200">
+                <GlobeIcon className="h-4 w-4" />
+              </span>
+              <div className="inline-flex" role="group" aria-label="Language switch">
+                {LANGUAGES.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setLanguage(item.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      language === item.id
+                        ? "bg-white text-slate-950 shadow-xs"
+                        : "text-indigo-100 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
       </header>
 
       {/* Overlapping Pill Navigation */}
-      <div className="mx-auto -mt-4 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto -mt-6 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
         <nav
-          className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-sm"
+          className="inline-flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/90 bg-white/95 p-1.5 shadow-md backdrop-blur-md"
           aria-label="Primary sections"
         >
           {tabs.map((tab) => {
@@ -139,9 +136,9 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
                   active
-                    ? "bg-indigo-600 text-white shadow-xs"
+                    ? "bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                 }`}
               >
@@ -153,14 +150,8 @@ export default function App() {
         </nav>
       </div>
 
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        <DisclaimerBanner
-          language={language}
-          apiDisclaimerEn={apiDisclaimerEn}
-          apiDisclaimerTa={apiDisclaimerTa}
-        />
-
+      {/* Main Workspace */}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
         {activeTab === "analyze" && (
           <ClauseAnalyzer language={language} onDisclaimerUpdate={handleDisclaimerUpdate} />
         )}
@@ -172,21 +163,23 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="mt-8 border-t border-slate-200 bg-white/95">
+      {/* Single Clean Footer Disclaimer */}
+      <footer className="mt-10 border-t border-slate-200/80 bg-white/90 backdrop-blur-xs">
         <div className="mx-auto max-w-7xl space-y-3 px-4 py-4 sm:px-6 lg:px-8">
           <DisclaimerBanner
-            compact
             language={language}
             apiDisclaimerEn={apiDisclaimerEn}
             apiDisclaimerTa={apiDisclaimerTa}
           />
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheckIcon className="h-4 w-4 text-emerald-600" />
-              Statutory source verification enforced in code · TN Act 42 of 2017 (as amended)
+              In-memory only · Code-verified statutory citations · TN Act 42 of 2017
             </span>
-            <span>Helplines: NALSA 15100 · TNSLSA 1800-4252-441</span>
+            <span className="inline-flex items-center gap-1.5">
+              <PhoneIcon className="h-3.5 w-3.5 text-indigo-600" />
+              Legal Aid: NALSA 15100 · TNSLSA 1800-4252-441
+            </span>
           </div>
         </div>
       </footer>
