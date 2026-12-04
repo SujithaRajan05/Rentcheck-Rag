@@ -1,0 +1,35 @@
+[
+  {
+    "_label": "FORMAT-ONLY NON-REAL EXAMPLE - DO NOT USE FOR EVALUATION",
+    "id": "example_ag01_c1",
+    "agreement_id": "example_agreement_01",
+    "language": "en",
+    "clause_text": "FORMAT ONLY: sample security deposit clause",
+    "expected_clause_type": "security_deposit",
+    "expected_risk": "red",
+    "expected_sections": [],
+    "should_refuse": false
+  },
+  {
+    "_label": "FORMAT-ONLY NON-REAL EXAMPLE - DO NOT USE FOR EVALUATION",
+    "id": "example_ag01_c2",
+    "agreement_id": "example_agreement_01",
+    "language": "ta",
+    "clause_text": "FORMAT ONLY: sample Tamil repairs clause (தமிழ் மாதிரி)",
+    "expected_clause_type": "repairs",
+    "expected_risk": "green",
+    "expected_sections": [],
+    "should_refuse": false
+  },
+  {
+    "_label": "FORMAT-ONLY NON-REAL EXAMPLE - DO NOT USE FOR EVALUATION",
+    "id": "example_ag02_c1",
+    "agreement_id": "example_agreement_02",
+    "language": "en",
+    "clause_text": "FORMAT ONLY: sample out-of-scope commercial warehouse lease clause",
+    "expected_clause_type": "other",
+    "expected_risk": "unknown",
+    "expected_sections": [],
+    "should_refuse": true
+  }
+]
