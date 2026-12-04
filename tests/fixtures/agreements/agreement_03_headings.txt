@@ -1,0 +1,17 @@
+# SYNTHETIC TEST AGREEMENT 03 (ANONYMISED - NOT A REAL CONTRACT)
+HOUSE LEASE AGREEMENT (MADURAI, TAMIL NADU)
+
+MONTHLY RENT:
+The Tenant agrees to pay rent of Rs. 9,000 per month for the residential house, plus actual electricity and water charges.
+
+SECURITY DEPOSIT:
+A refundable advance deposit of Rs. 27,000 has been paid by Tenant (ID: 9988-7766-5544, email: madurai.tenant@example.org, phone: 9123456789).
+
+MAINTENANCE:
+Common area cleaning and society charges of Rs. 1,200 per month shall be paid by the Tenant along with monthly rent.
+
+EVICTION:
+If the Tenant defaults in paying rent for two consecutive months after one month written demand notice, the Landlord may apply for eviction and recovery of possession.
+
+SUB-LETTING:
+Subletting any room or portion to paying guests without written consent and supplementary agreement is prohibited.

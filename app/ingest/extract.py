@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 from dataclasses import dataclass, field
@@ -204,3 +205,53 @@ def extract_pdf_pages(
         doc.close()
 
     return pages
+
+
+def extract_text_from_bytes(
+    data: bytes,
+    filename: str = "agreement.pdf",
+    *,
+    ocr_min_chars: int = 40,
+    ocr_lang: Optional[str] = None,
+) -> str:
+    """Extract text from uploaded file bytes strictly in memory (never written to disk)."""
+    ext = Path(filename).suffix.lower()
+    lang = ocr_lang or os.getenv("TESSERACT_LANG", "eng+tam")
+
+    if ext in (".txt", ".md"):
+        try:
+            return normalize_ligatures(data.decode("utf-8"))
+        except UnicodeDecodeError:
+            return normalize_ligatures(data.decode("latin-1", errors="replace"))
+
+    if ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"):
+        if pytesseract is None or Image is None:
+            raise RuntimeError(
+                "OCR requested for image upload, but pytesseract/Pillow are not installed."
+            )
+        tesseract_cmd = os.getenv("TESSERACT_CMD", "").strip()
+        if tesseract_cmd:
+            pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+        img = Image.open(io.BytesIO(data))
+        try:
+            return normalize_ligatures(pytesseract.image_to_string(img, lang=lang))
+        except pytesseract.TesseractError:
+            return normalize_ligatures(pytesseract.image_to_string(img, lang="eng"))
+
+    if ext == ".pdf" or data.lstrip().startswith(b"%PDF"):
+        doc = fitz.open(stream=data, filetype="pdf")
+        page_texts: list[str] = []
+        try:
+            for page in doc:
+                txt = normalize_ligatures(page.get_text())
+                if len(re.sub(r"\s+", "", txt)) < ocr_min_chars:
+                    txt = _ocr_page(page, lang=lang)
+                if txt.strip():
+                    page_texts.append(txt.strip())
+        finally:
+            doc.close()
+        return "\n\n".join(page_texts)
+
+    raise ValueError(
+        f"Unsupported file type {ext!r}. Upload a PDF, image (PNG/JPG), or TXT file."
+    )

@@ -167,6 +167,101 @@ def explain_clause(
     return verified
 
 
+def _default_retrieve_batch(
+    queries: list[str], top_k_final: int = 5
+) -> list[list[dict[str, Any]]]:
+    """Retrieve and rerank multiple clauses sequentially so models load once each."""
+    if not queries:
+        return []
+    top_n = resolve_rerank_top_n()
+    candidates_list = [search(q, top_k=top_n) for q in queries]
+    release_embedder()
+    reranked_list = [
+        rerank(q, cands, top_k=top_k_final)
+        for q, cands in zip(queries, candidates_list)
+    ]
+    release_reranker()
+    return reranked_list
+
+
+def explain_clauses_batch(
+    clauses: list[tuple[str, str]],
+    *,
+    language: str = "en",
+    retriever_fn: RetrieverCallable | None = None,
+    llm_fn: LLMCallable | None = None,
+    verify_llm_fn: LLMCallable | None = None,
+    score_threshold: float | None = None,
+    verified_map: dict[str, bool] | None = None,
+    run_llm_support_check: bool = True,
+) -> list[dict[str, Any]]:
+    """Explain and verify a list of (clause_text, clause_type) pairs efficiently."""
+    if not clauses:
+        return []
+
+    if retriever_fn is not None:
+        return [
+            explain_clause(
+                ctext,
+                clause_type=ctype,
+                language=language,
+                retriever_fn=retriever_fn,
+                llm_fn=llm_fn,
+                verify_llm_fn=verify_llm_fn,
+                score_threshold=score_threshold,
+                verified_map=verified_map,
+                run_llm_support_check=run_llm_support_check,
+            )
+            for ctext, ctype in clauses
+        ]
+
+    # Pre-filter out-of-scope clauses so we only run retrieval for in-scope ones
+    in_scope_indices: list[int] = []
+    in_scope_texts: list[str] = []
+    for idx, (ctext, _) in enumerate(clauses):
+        if not check_scope(ctext):
+            in_scope_indices.append(idx)
+            in_scope_texts.append(ctext)
+
+    retrieved_by_idx: dict[int, list[dict[str, Any]]] = {}
+    if in_scope_texts:
+        batch_res = _default_retrieve_batch(in_scope_texts)
+        for idx, res in zip(in_scope_indices, batch_res):
+            retrieved_by_idx[idx] = res
+
+    outputs: list[dict[str, Any]] = []
+    for idx, (ctext, ctype) in enumerate(clauses):
+        if idx in retrieved_by_idx:
+            fixed_res = retrieved_by_idx[idx]
+            outputs.append(
+                explain_clause(
+                    ctext,
+                    clause_type=ctype,
+                    language=language,
+                    retriever_fn=lambda _q, r=fixed_res: r,
+                    llm_fn=llm_fn,
+                    verify_llm_fn=verify_llm_fn,
+                    score_threshold=score_threshold,
+                    verified_map=verified_map,
+                    run_llm_support_check=run_llm_support_check,
+                )
+            )
+        else:
+            outputs.append(
+                explain_clause(
+                    ctext,
+                    clause_type=ctype,
+                    language=language,
+                    llm_fn=llm_fn,
+                    verify_llm_fn=verify_llm_fn,
+                    score_threshold=score_threshold,
+                    verified_map=verified_map,
+                    run_llm_support_check=run_llm_support_check,
+                )
+            )
+    return outputs
+
+
 def answer_question(
     question: str,
     *,
