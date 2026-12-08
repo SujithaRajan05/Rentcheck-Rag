@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any, Callable
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.analysis.clauses import split_clauses
@@ -46,7 +51,21 @@ from app.ingest.extract import extract_text_from_bytes
 from app.privacy.redact import redact_pii
 
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB in-memory limit
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB default in-memory limit
+MAX_UPLOAD_PAGES = 50
+MAX_TEXT_CHARS = 100_000
+DEFAULT_ALLOWED_ORIGINS = (
+    "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173"
+)
+_RATE_LIMITED_PATHS = frozenset(
+    {"/extract-text", "/analyze", "/analyze-text", "/ask", "/draft-notice"}
+)
+
+
+def _resolve_allowed_origins() -> list[str]:
+    raw = os.getenv("ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS)
+    origins = [item.strip() for item in raw.split(",") if item.strip()]
+    return origins or [item.strip() for item in DEFAULT_ALLOWED_ORIGINS.split(",")]
 
 
 def create_app(
@@ -55,9 +74,35 @@ def create_app(
     llm_fn: LLMCallable | None = None,
     verify_llm_fn: LLMCallable | None = None,
     use_llm_clause_fallback: bool | None = None,
+    rate_limit_requests: int | None = None,
+    rate_limit_window_seconds: int | None = None,
+    max_upload_bytes: int | None = None,
+    max_upload_pages: int | None = None,
 ) -> FastAPI:
     """Create a FastAPI app with optional injectable callables for deterministic testing."""
     load_dotenv()
+
+    upload_byte_limit = (
+        int(max_upload_bytes)
+        if max_upload_bytes is not None
+        else int(os.getenv("MAX_UPLOAD_BYTES", str(MAX_UPLOAD_BYTES)))
+    )
+    upload_page_limit = (
+        int(max_upload_pages)
+        if max_upload_pages is not None
+        else int(os.getenv("MAX_UPLOAD_PAGES", str(MAX_UPLOAD_PAGES)))
+    )
+    text_char_limit = int(os.getenv("MAX_TEXT_CHARS", str(MAX_TEXT_CHARS)))
+    rl_limit = (
+        int(rate_limit_requests)
+        if rate_limit_requests is not None
+        else int(os.getenv("RATE_LIMIT_REQUESTS", "30"))
+    )
+    rl_window = (
+        int(rate_limit_window_seconds)
+        if rate_limit_window_seconds is not None
+        else int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+    )
 
     app = FastAPI(
         title="RentCheck API",
@@ -66,11 +111,67 @@ def create_app(
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=_resolve_allowed_origins(),
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
     )
+
+    rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+    rate_lock = threading.Lock()
+
+    @app.middleware("http")
+    async def rate_limit_middleware(request: Request, call_next):
+        if rl_limit > 0 and rl_window > 0 and request.url.path in _RATE_LIMITED_PATHS:
+            client_ip = request.client.host if request.client else "unknown"
+            now = time.monotonic()
+            cutoff = now - rl_window
+            with rate_lock:
+                bucket = rate_buckets[client_ip]
+                while bucket and bucket[0] <= cutoff:
+                    bucket.popleft()
+                if len(bucket) >= rl_limit:
+                    retry_after = max(1, int(bucket[0] + rl_window - now) + 1)
+                    return JSONResponse(
+                        status_code=429,
+                        content={
+                            "detail": f"Rate limit exceeded ({rl_limit} requests per {rl_window}s). Please wait and retry.",
+                            "disclaimer": DISCLAIMER_EN,
+                            "disclaimer_ta": DISCLAIMER_TA,
+                        },
+                        headers={"Retry-After": str(retry_after)},
+                    )
+                bucket.append(now)
+        return await call_next(request)
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_with_disclaimer(_request: Request, exc: HTTPException):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "detail": exc.detail,
+                "disclaimer": DISCLAIMER_EN,
+                "disclaimer_ta": DISCLAIMER_TA,
+            },
+            headers=exc.headers,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_sanitized(_request: Request, exc: RequestValidationError):
+        # Strip raw user "input" values so uploaded/submitted text is never reflected in error payloads.
+        safe_errors = [
+            {"loc": err.get("loc", []), "msg": err.get("msg", ""), "type": err.get("type", "")}
+            for err in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": "Invalid request payload.",
+                "errors": safe_errors,
+                "disclaimer": DISCLAIMER_EN,
+                "disclaimer_ta": DISCLAIMER_TA,
+            },
+        )
 
     # Store optional test overrides on app.state (none in production)
     app.state.retriever_fn = retriever_fn
@@ -208,7 +309,12 @@ def create_app(
                 verify_llm_fn=app.state.verify_llm_fn,
             )
         except (RuntimeError, httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            detail = (
+                f"LLM service request failed ({type(exc).__name__})."
+                if isinstance(exc, httpx.HTTPError)
+                else str(exc)
+            )
+            raise HTTPException(status_code=503, detail=detail) from exc
 
         clause_models = [ClauseResult(**item) for item in explained]
         return AnalyzeResponse(
@@ -235,12 +341,21 @@ def create_app(
     @app.post("/extract-text", response_model=ExtractTextResponse)
     async def extract_text_endpoint(file: UploadFile = File(...)) -> ExtractTextResponse:
         data = await file.read()
-        if not data:
-            raise HTTPException(status_code=422, detail="Uploaded file is empty.")
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Uploaded file exceeds 10 MB limit.")
         try:
-            raw_text = extract_text_from_bytes(data, filename=file.filename or "agreement.pdf")
+            if not data:
+                raise HTTPException(status_code=422, detail="Uploaded file is empty.")
+            if len(data) > upload_byte_limit:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Uploaded file exceeds {upload_byte_limit} byte limit.",
+                )
+            raw_text = extract_text_from_bytes(
+                data,
+                filename=file.filename or "agreement.pdf",
+                max_pages=upload_page_limit,
+            )
+        except HTTPException:
+            raise
         except (ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         finally:
@@ -266,12 +381,15 @@ def create_app(
             try:
                 if not data:
                     raise HTTPException(status_code=422, detail="Uploaded file is empty.")
-                if len(data) > MAX_UPLOAD_BYTES:
+                if len(data) > upload_byte_limit:
                     raise HTTPException(
-                        status_code=413, detail="Uploaded file exceeds 10 MB limit."
+                        status_code=413,
+                        detail=f"Uploaded file exceeds {upload_byte_limit} byte limit.",
                     )
                 raw_text = extract_text_from_bytes(
-                    data, filename=file.filename or "agreement.pdf"
+                    data,
+                    filename=file.filename or "agreement.pdf",
+                    max_pages=upload_page_limit,
                 )
             except HTTPException:
                 raise
@@ -281,6 +399,11 @@ def create_app(
                 await file.close()
                 del data
         elif text and text.strip():
+            if len(text) > text_char_limit:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Agreement text exceeds {text_char_limit} character limit.",
+                )
             raw_text = text
         else:
             raise HTTPException(
@@ -291,6 +414,11 @@ def create_app(
 
     @app.post("/analyze-text", response_model=AnalyzeResponse)
     def analyze_json_text(req: AnalyzeTextRequest) -> AnalyzeResponse:
+        if len(req.text) > text_char_limit:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Agreement text exceeds {text_char_limit} character limit.",
+            )
         return _run_analysis(req.text, req.language)
 
     @app.post("/ask", response_model=AskResponse)
@@ -359,7 +487,12 @@ def create_app(
                 verify_llm_fn=app.state.verify_llm_fn,
             )
         except (RuntimeError, httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            detail = (
+                f"LLM service request failed ({type(exc).__name__})."
+                if isinstance(exc, httpx.HTTPError)
+                else str(exc)
+            )
+            raise HTTPException(status_code=503, detail=detail) from exc
         return AskResponse(**res)
 
     @app.post("/draft-notice", response_model=DraftNoticeResponse)

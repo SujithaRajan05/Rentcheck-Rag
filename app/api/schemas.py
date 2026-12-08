@@ -56,7 +56,7 @@ class ClauseResult(BaseModel):
 
 
 class AnalyzeTextRequest(BaseModel):
-    text: str = Field(..., min_length=1)
+    text: str = Field(..., min_length=1, max_length=100_000)
     language: LanguageOption = "en"
 
 
@@ -79,7 +79,7 @@ class AnalyzeResponse(BaseModel):
 
 
 class AskRequest(BaseModel):
-    question: str = Field(..., min_length=1)
+    question: str = Field(..., min_length=1, max_length=2_000)
     language: LanguageOption = "en"
 
 

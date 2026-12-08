@@ -207,22 +207,45 @@ def extract_pdf_pages(
     return pages
 
 
+DEFAULT_MAX_UPLOAD_PAGES = 50
+ALLOWED_UPLOAD_EXTENSIONS: frozenset[str] = frozenset(
+    {".pdf", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+)
+
+
 def extract_text_from_bytes(
     data: bytes,
     filename: str = "agreement.pdf",
     *,
+    max_pages: int | None = None,
     ocr_min_chars: int = 40,
     ocr_lang: Optional[str] = None,
 ) -> str:
     """Extract text from uploaded file bytes strictly in memory (never written to disk)."""
-    ext = Path(filename).suffix.lower()
+    if not data:
+        raise ValueError("Uploaded file is empty.")
+
+    ext = Path(filename or "").suffix.lower()
+    if ext and ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        raise ValueError(
+            f"Unsupported file type {ext!r}. Upload a PDF, image (PNG/JPG), or TXT file."
+        )
+
     lang = ocr_lang or os.getenv("TESSERACT_LANG", "eng+tam")
+    page_limit = (
+        int(max_pages)
+        if max_pages is not None
+        else int(os.getenv("MAX_UPLOAD_PAGES", str(DEFAULT_MAX_UPLOAD_PAGES)))
+    )
 
     if ext in (".txt", ".md"):
         try:
-            return normalize_ligatures(data.decode("utf-8"))
+            decoded = normalize_ligatures(data.decode("utf-8"))
         except UnicodeDecodeError:
-            return normalize_ligatures(data.decode("latin-1", errors="replace"))
+            decoded = normalize_ligatures(data.decode("latin-1", errors="replace"))
+        if not decoded.strip():
+            raise ValueError("Uploaded text file contains no readable text.")
+        return decoded
 
     if ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"):
         if pytesseract is None or Image is None:
@@ -232,24 +255,53 @@ def extract_text_from_bytes(
         tesseract_cmd = os.getenv("TESSERACT_CMD", "").strip()
         if tesseract_cmd:
             pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
-        img = Image.open(io.BytesIO(data))
         try:
-            return normalize_ligatures(pytesseract.image_to_string(img, lang=lang))
-        except pytesseract.TesseractError:
-            return normalize_ligatures(pytesseract.image_to_string(img, lang="eng"))
+            img = Image.open(io.BytesIO(data))
+            img.load()
+            try:
+                text = pytesseract.image_to_string(img, lang=lang)
+            except pytesseract.TesseractError:
+                text = pytesseract.image_to_string(img, lang="eng")
+        except (ValueError, RuntimeError):
+            raise
+        except Exception as exc:
+            raise ValueError(
+                f"Could not decode uploaded image file ({type(exc).__name__})."
+            ) from exc
+        cleaned = normalize_ligatures(text)
+        if not cleaned.strip():
+            raise ValueError("No readable text found in uploaded image.")
+        return cleaned
 
-    if ext == ".pdf" or data.lstrip().startswith(b"%PDF"):
-        doc = fitz.open(stream=data, filetype="pdf")
+    if ext == ".pdf" or (ext == "" and data.lstrip().startswith(b"%PDF")):
+        try:
+            doc = fitz.open(stream=data, filetype="pdf")
+        except Exception as exc:
+            raise ValueError("Could not read uploaded PDF file (corrupt or invalid PDF).") from exc
         page_texts: list[str] = []
         try:
+            if len(doc) == 0:
+                raise ValueError("Uploaded PDF contains 0 pages.")
+            if len(doc) > page_limit:
+                raise ValueError(
+                    f"Uploaded PDF has {len(doc)} pages, exceeding limit of {page_limit} pages."
+                )
             for page in doc:
                 txt = normalize_ligatures(page.get_text())
                 if len(re.sub(r"\s+", "", txt)) < ocr_min_chars:
                     txt = _ocr_page(page, lang=lang)
                 if txt.strip():
                     page_texts.append(txt.strip())
+        except (ValueError, RuntimeError):
+            raise
+        except Exception as exc:
+            raise ValueError(
+                f"Failed to process uploaded PDF file ({type(exc).__name__})."
+            ) from exc
         finally:
             doc.close()
+        if not page_texts:
+            raise ValueError("No readable text found in uploaded PDF.")
         return "\n\n".join(page_texts)
 
     raise ValueError(
